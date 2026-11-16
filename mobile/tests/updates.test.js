@@ -7,6 +7,7 @@ test('Updates compare numeric versions and reject wrong origin, identity, digest
  assert.equal(validateRelease(item,'android'),item);
  for(const patch of [{url:'http://127.0.0.1/internal'},{url:item.url+'?other=1'},{sha256:'bad'},{size:0},{file_name:'../file.apk'},{version:'latest'}])assert.throws(()=>validateRelease({...item,...patch},'android'));
  assert.throws(()=>validateRelease(item,'ios'));assert.throws(()=>validateRelease(item,'web'));
+ assert.throws(()=>validateRelease({...item,file_name:'AlarmHub-1.10.0-unsigned.ipa',url:'https://github.com/zxwzywzy/alarm-push-center/releases/download/mobile-v1.10.0/AlarmHub-1.10.0-unsigned.ipa'},'ios'));
  assert.throws(()=>validateRelease({...item,api_url:'https://api.github.com/repos/other/project/releases/assets/1'},'android'));
  assert.equal(validateRelease({...item,api_url:'https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/123'},'android').size,1024);
 });

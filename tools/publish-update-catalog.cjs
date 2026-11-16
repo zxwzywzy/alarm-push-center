@@ -9,7 +9,6 @@ function selectAssets(releases) {
     ['windows', /^v(\d+\.\d+\.\d+)$/, v=>`AlarmPushCenter-Setup-${v}-win-x64.exe`],
     ['openwrt', /^openwrt-v(\d+\.\d+\.\d+)$/, v=>`alarm-push-center_${v}-1_aarch64_cortex-a53.ipk`],
     ['android', /^mobile-v(\d+\.\d+\.\d+)$/, v=>`AlarmHub-${v}-android.apk`],
-    ['ios', /^mobile-v(\d+\.\d+\.\d+)$/, v=>`AlarmHub-${v}-unsigned.ipa`],
   ];
   const newer=(a,b)=> {const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}return false;};
   for(const release of releases) {
@@ -25,13 +24,13 @@ function selectAssets(releases) {
         platforms[platform]={version,file_name:name,url,sha256:asset.digest.slice(7),size:asset.size,notes_url:`https://github.com/${repo}/releases/tag/${release.tag_name}`,...(Number.isSafeInteger(asset.id)&&asset.id>0?{api_url:`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`}:{})};
     }
   }
-  for(const p of ['windows','openwrt','android','ios'])if(!platforms[p])throw Error(`No complete verified release for ${p}`);
+  for(const p of ['windows','openwrt','android'])if(!platforms[p])throw Error(`No complete verified release for ${p}`);
   return {schema:1,platforms};
 }
 if(require.main===module) {
   const releases=JSON.parse(execFileSync('gh',['api',`repos/${repo}/releases?per_page=100`],{encoding:'utf8'}));
   const catalog=selectAssets(releases),tag=process.env.RELEASE_TAG||'';
-  const groups=tag.startsWith('openwrt-v')?['openwrt']:tag.startsWith('mobile-v')?['android','ios']:tag.startsWith('v')?['windows']:[];
+  const groups=tag.startsWith('openwrt-v')?['openwrt']:tag.startsWith('mobile-v')?['android']:tag.startsWith('v')?['windows']:[];
   const version=tag.replace(/^(?:openwrt-|mobile-)?v/,'');
   if(groups.some(p=>catalog.platforms[p].version!==version))throw Error('Release assets not ready; retry after all uploads finish');
   fs.mkdirSync('updates',{recursive:true});

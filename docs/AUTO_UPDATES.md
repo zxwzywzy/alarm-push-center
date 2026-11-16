@@ -9,9 +9,8 @@
 | Windows | 顶部“版本更新” | 默认启动时及每 6 小时检查，发现新版提示；点击后下载校验，备份配置，运行 Inno Setup，重新打开并恢复原采集状态 |
 | OpenWrt | 系统设置 → 版本更新 | 默认后台检查；可手动“备份并更新”，也可启用维护时段自动安装 |
 | 安卓 | App → 连接 → 应用更新 | 前台自动检查，下载校验并核对原安装签名，打开 Android 系统安装确认 |
-| iPhone | App → 连接 → 应用更新 | 前台检查，下载并校验未签名 IPA，通过分享菜单保存或交给自签工具；仍需自行签名覆盖安装 |
 
-这是一套应用内更新机制。手机关闭时不接收系统更新推送；重新打开或回到前台会按检查间隔检测。iPhone 自签不能被软件绕过，安卓也不能绕过系统安装授权。[Android 安装权限说明](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls())、[Apple 手动安装说明](https://support.apple.com/118254)。
+这是一套应用内更新机制。手机关闭时不接收系统更新推送；重新打开或回到前台会按检查间隔检测。安卓更新需要系统安装授权。[Android 安装权限说明](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls())。
 
 ## OpenWrt：一次配置，后续按时更新
 
@@ -45,18 +44,17 @@
 
 本机备份位于 `%LOCALAPPDATA%\AlarmPushCenterUpdates\Backups`；下载与安装脚本位于同目录的版本子文件夹。安装失败时保留 `update-error.log` 并尝试重新打开原程序；Inno Setup 的文件回滚和配置备份不等于任何故障下都能恢复，应保留重要现场备份。
 
-## 安卓与 iPhone
+## 安卓
 
 安卓下载后还会检查包名、版本号与签名是否和现有应用一致，拒绝换签、降级和损坏包。首次可能进入“允许此来源安装应用”设置，授权返回后再点更新，已校验的包可复用。**不要先卸载旧 App**，否则本机连接资料可能丢失。
 
-iPhone 下载的仍是未签名 IPA。文件通过 SHA256 后才交给分享菜单，请沿用原来的应用标识和签名身份自签覆盖；不同签名团队/包标识可能无法保留安全存储。更新功能不会上传你的 Apple 账号或自签凭据。
 
 ## 以后每次发版的发布流程
 
-1. 分别更新 Windows/OpenWrt 的项目版本、手机 package.json、Android versionCode/versionName 和 iOS 构建号；修改原生包后必须提高原生版本。
+1. 分别更新 Windows/OpenWrt 的项目版本、手机 package.json、Android versionCode/versionName；修改原生包后必须提高原生版本。
 2. 更新 [CHANGELOG](../CHANGELOG.md) 与本次配置/安装说明，完成检查并提交源码。
-3. 生成 EXE、IPK、同签名 APK、未签名 IPA，为文件生成 SHA256。
-4. 按平台标签发布完整附件：`vX.Y.Z`、`openwrt-vX.Y.Z`、`mobile-vX.Y.Z`。手机发布需 APK/IPA 都到齐；建议先建草稿、上传附件，再发布。
+3. 生成 EXE、IPK、同签名 APK，为文件生成 SHA256。
+4. 按平台标签发布完整附件：`vX.Y.Z`、`openwrt-vX.Y.Z`、`mobile-vX.Y.Z`。安卓发布需要 APK 及校验文件；建议先建草稿、上传附件，再发布。
 5. GitHub Actions **Publish update catalog** 自动从 Release 资产的 SHA256 元数据生成 `updates/stable.json` 并提交 main。附件未齐时会重试；任务失败可在 Actions 中手动重跑。
 6. 客户端按各自平台读取正式目录，不会把 OpenWrt 的“Latest”误当 Windows 或手机更新。草稿、预发布、缺少校验值的包不推广。
 7. 发布后确认该 workflow 成功，并核对更新目录的版本、文件名、大小和校验值。使用 `node tools/publish-update-catalog.cjs` 也可在已登录 gh 的本机生成目录。

@@ -2,7 +2,7 @@
 
 连接 PLC，将报警码、ProDiag 事件匹配为可读文本，发送机器人通知，并按需进行按钮交互和超时电话提醒。
 
-Windows 客户端、OpenWrt 插件和安卓 / iPhone App 统一维护。**普通用户直接下载安装包，无需编译源码。**
+Windows 客户端、OpenWrt 插件和安卓 App 统一维护。**普通用户直接下载安装包，无需编译源码。**
 
 ## 分类下载
 
@@ -11,7 +11,6 @@ Windows 客户端、OpenWrt 插件和安卓 / iPhone App 统一维护。**普通
 | Windows 10 / 11 x64 | [1.4.0 · Inno Setup EXE](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0) | [Windows 安装与升级](docs/INSTALLATION.md#windows-客户端) |
 | Cudy TR3000 v1 · OpenWrt 24.10 ARM64 | [1.7.0 · IPK](https://github.com/zxwzywzy/alarm-push-center/releases/tag/openwrt-v1.7.0) | [OpenWrt 安装与开关](docs/INSTALLATION.md#openwrt-插件) |
 | Android 8.0+ | [1.2.0 · APK](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | [安卓安装](docs/INSTALLATION.md#安卓-app) |
-| iPhone · iOS 15+ | [1.2.0 · 未签名 IPA，需自签](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | [iPhone 自签安装](docs/INSTALLATION.md#iphone-app-与自签) |
 
 各发布页提供 SHA256 校验。OpenWrt IPK 面向 `aarch64_cortex-a53`，不适用于任意路由器。
 
@@ -39,11 +38,11 @@ Windows 客户端、OpenWrt 插件和安卓 / iPhone App 统一维护。**普通
 
 每次发版记录见 **[CHANGELOG](CHANGELOG.md)**，具体包与验证范围见对应 Release。[本次界面验证](docs/UI_REDESIGN_TESTS.md)。
 
-新增[保留配置更新](docs/AUTO_UPDATES.md)：Windows 提示后一键更新，OpenWrt 可配置维护时段自动安装，安卓使用系统安装确认，iPhone 下载校验后自签覆盖。首次需装一次包含更新入口的新版本。
+新增[保留配置更新](docs/AUTO_UPDATES.md)：Windows 提示后一键更新，OpenWrt 可配置维护时段自动安装，安卓使用系统安装确认。首次需装一次包含更新入口的新版本。
 
 ## 源码
 
-`AlarmPushCenter` 为 Windows 与共享核心，`AlarmPushCenter.OpenWrt` 为网页服务，`openwrt` 为 LuCI/安装脚本，`mobile` 为安卓/iOS 工程，`installer` 为 Inno Setup。构建方法见[安装指南末尾](docs/INSTALLATION.md#开发者构建)。
+`AlarmPushCenter` 为 Windows 与共享核心，`AlarmPushCenter.OpenWrt` 为网页服务，`openwrt` 为 LuCI/安装脚本，`mobile` 为安卓工程，`installer` 为 Inno Setup。构建方法见[安装指南末尾](docs/INSTALLATION.md#开发者构建)。
 
 仓库不包含现场配置、历史数据或私密凭据。手机当前为前台监控，不提供后台系统通知；EtherNet/IP 尚未实现实际驱动。
 

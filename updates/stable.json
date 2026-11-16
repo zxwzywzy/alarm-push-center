@@ -27,15 +27,6 @@
       "size": 32154870,
       "notes_url": "https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0",
       "api_url": "https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/670399267"
-    },
-    "ios": {
-      "version": "1.2.0",
-      "file_name": "AlarmHub-1.2.0-unsigned.ipa",
-      "url": "https://github.com/zxwzywzy/alarm-push-center/releases/download/mobile-v1.2.0/AlarmHub-1.2.0-unsigned.ipa",
-      "sha256": "961c33d0e9145a22eb5b020cf9b0dd4e0a363a685d564a359496e87440162b08",
-      "size": 712574,
-      "notes_url": "https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0",
-      "api_url": "https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/670399266"
     }
   }
 }

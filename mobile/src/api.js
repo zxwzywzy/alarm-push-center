@@ -34,7 +34,7 @@ export async function ubus(url, session, object, method, args={}) {
   return data.result[1] || {};
 }
 export async function saveSecret(key,value) {
-  if (!Capacitor.isNativePlatform()) throw Error('请在安卓/iPhone App 中保存授权，浏览器仅支持预览');
+  if (!Capacitor.isNativePlatform()) throw Error('请在安卓 App 中保存授权，浏览器仅支持预览');
   await SecureStore.set({key,value});
 }
 export async function readSecret(key) { return Capacitor.isNativePlatform() ? (await SecureStore.get({key})).value : null; }

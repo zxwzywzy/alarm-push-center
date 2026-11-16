@@ -9,11 +9,10 @@
 | Windows 10 / 11 x64 | [Windows 1.4.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0) | `AlarmPushCenter-Setup-1.4.0-win-x64.exe` |
 | Cudy TR3000 v1 / OpenWrt 24.10 ARM64 | [OpenWrt 1.7.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/openwrt-v1.7.0) | `alarm-push-center_1.7.0-1_aarch64_cortex-a53.ipk` |
 | Android 8.0 及以上 | [手机 App 1.2.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | `AlarmHub-1.2.0-android.apk` |
-| iPhone / iOS 15 及以上 | [手机 App 1.2.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | `AlarmHub-1.2.0-unsigned.ipa`，需要自行签名 |
 
 下载对应 `.sha256` 文件核对完整性。Windows 可用 `Get-FileHash 文件路径 -Algorithm SHA256`；OpenWrt 可用 `sha256sum -c 文件名.sha256`。源码 ZIP 不是安装程序。
 
-上述新版首次安装完成后，后续可使用[应用内更新入口](AUTO_UPDATES.md)，无需每次重新配置；iPhone 仍需自签。
+上述新版首次安装完成后，后续可使用[应用内更新入口](AUTO_UPDATES.md)，无需每次重新配置。
 
 ## Windows 客户端
 
@@ -94,20 +93,9 @@ logread -e alarm-push-center
 
 更新安装保持相同包名和签名，可覆盖旧版保留连接资料。项目构建使用长期安卓签名密钥；不要自行换签后期待覆盖安装。若提示签名冲突，先核对来源，卸载会使本机连接资料丢失。
 
-## iPhone App 与自签
-
-1. 下载 `AlarmHub-1.2.0-unsigned.ipa`。它是未签名原生 IPA，不能直接点开安装，也不是 App Store/TestFlight 包。
-2. 用你已有的自签工具和合法签名身份为 IPA 签名，并安装到手机。签名配置、设备授权、到期时间由自签工具和签名身份决定。
-3. 如系统要求信任开发者或开启开发者模式，按手机系统提示操作。
-4. 首次连接本地路由器时允许“本地网络”权限，扫码允许相机权限。
-5. 优先使用 HTTPS 地址。当前原生网络策略额外允许 `http://192.168.1.1`；其他明文地址可能被 iOS 拦截，不能靠修改 App 表单绕过系统网络策略。
-6. 报警插件扫码与路由器登录步骤同安卓。签名到期后重新签名，是否保留资料取决于包标识与签名安装方式，重新授权前不要删除网页端仍在使用的其他手机。
-
-没有自签环境时，可先在 Safari 打开插件网页，使用浏览器菜单“添加到主屏幕”作为网页快捷入口；它不会因此获得原生 App 的安全存储、原生扫码或后台通知能力。
-
 ## 开发者构建
 
-Windows / OpenWrt 需要 .NET 10 SDK；Inno Setup 6/7 用于 EXE。安卓需要 Node.js、JDK 21 与 Android SDK 36；iOS 需要 macOS/Xcode。
+Windows / OpenWrt 需要 .NET 10 SDK；Inno Setup 6/7 用于 EXE。安卓需要 Node.js、JDK 21 与 Android SDK 36。
 
 ```powershell
 .\验证本地代码.ps1
@@ -120,4 +108,4 @@ npm ci
 
 安卓脚本读取 `mobile/package.json` 的版本，签名默认保存在 `%LOCALAPPDATA%\AlarmPushCenterBuild\AndroidSigning`，独立于源码和构建缓存。换电脑前备份密钥与密码；丢失后无法用原签名更新。
 
-iOS 在仓库根目录执行 `sh mobile/scripts/build-ios.sh`，或触发 GitHub Actions 的 `Build unsigned iPhone app`。生成路径为 `mobile/ios/App/Unsigned/AlarmHub-<版本>-unsigned.ipa`。安装包位于构建目录 `dist`，不应提交进 Git；正式下载见各平台 Releases。
+安装包位于构建目录 `dist`，不应提交进 Git；正式下载见各平台 Releases。

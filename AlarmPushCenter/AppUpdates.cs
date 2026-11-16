@@ -74,7 +74,6 @@ public sealed class AppUpdateClient : IDisposable
             "windows" => ($"AlarmPushCenter-Setup-{release.Version}-win-x64.exe", $"v{release.Version}"),
             "openwrt" => ($"alarm-push-center_{release.Version}-1_aarch64_cortex-a53.ipk", $"openwrt-v{release.Version}"),
             "android" => ($"AlarmHub-{release.Version}-android.apk", $"mobile-v{release.Version}"),
-            "ios" => ($"AlarmHub-{release.Version}-unsigned.ipa", $"mobile-v{release.Version}"),
             _ => throw new InvalidDataException("更新平台无效。")
         };
         var repository = new[] { Repository, DownloadsRepository }.FirstOrDefault(repo => release.Url == $"https://github.com/{repo}/releases/download/{tag}/{name}");

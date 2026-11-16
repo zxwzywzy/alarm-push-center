@@ -4,7 +4,7 @@
 
 ## 第一次使用
 
-1. [按平台安装：Windows / OpenWrt / 安卓 / iPhone](INSTALLATION.md)。
+1. [按平台安装：Windows / OpenWrt / 安卓](INSTALLATION.md)。
 2. [了解页面和配置流程](CONFIGURATION.md)，先用 Mock 模拟设备走通报警。
 3. [选择采集协议、填写 PLC 地址](PROTOCOLS.md)。
 4. [设置报警匹配、导入文本、查看历史](ALARMS.md)。
@@ -24,7 +24,7 @@
 | 菜单、状态查询、历史报警、管理员、PLC 写入与脉冲 | [交互按钮与控制](NOTIFICATIONS.md#机器人交互) |
 | UFI-TOOLS、原始口令、设备超时拨号、检测与真实测试 | [电话提醒完整流程](PHONE.md) |
 | 插件开机开关、管理密码、SMTP 邮箱找回、配置备份 | [系统与安全](SECURITY.md) |
-| 手机扫码、域名连接、路由器监控、撤销授权、自签 IPA | [手机安装](INSTALLATION.md#安卓-app)、[手机功能](MOBILE.md) |
+| 手机扫码、域名连接、路由器监控、撤销授权 | [安卓安装](INSTALLATION.md#安卓-app)、[手机功能](MOBILE.md) |
 | PLC 仿真离线、推送失败、卡片不显示、口令不对 | [排查手册](TROUBLESHOOTING.md) |
 | 每次版本更新 | [更新记录](../CHANGELOG.md) |
 | 自动检查、保留配置升级、维护时段、回退与发布流程 | [三端更新机制](AUTO_UPDATES.md) |
@@ -32,7 +32,7 @@
 
 ## 平台能力差异
 
-| 功能 | Windows | OpenWrt 网页 | 安卓 / iPhone |
+| 功能 | Windows | OpenWrt 网页 | 安卓 |
 | --- | --- | --- | --- |
 | 本机运行采集、规则和推送 | 是 | 是，在路由器后台运行 | 否，连接已有插件 |
 | 协议、规则、文本库、通知与按钮完整配置 | 是 | 是 | 当前提供设备参数编辑，完整配置用网页 |

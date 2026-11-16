@@ -25,9 +25,6 @@ mobile/dist/
 mobile/android/.gradle/
 mobile/android/**/build/
 mobile/android/local.properties
-mobile/ios/App/App/public/
-mobile/ios/App/DerivedData/
-mobile/ios/**/xcuserdata/
 mobile-devices.json
 !openwrt/files/mobile-devices.json
 *.keystore
@@ -35,7 +32,6 @@ mobile-devices.json
 phone-gateway.json
 console-settings.json
 !openwrt/files/console-settings.json
-mobile/ios/App/Unsigned/
 *.log
 desktop-updates.json
 update-settings.json

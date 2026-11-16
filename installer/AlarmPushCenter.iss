@@ -58,7 +58,6 @@ Source: "..\OPENWRT_RELEASE_NOTES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\mobile\README.md"; DestDir: "{app}\mobile"; Flags: ignoreversion
 Source: "..\openwrt\README.md"; DestDir: "{app}\openwrt"; Flags: ignoreversion
-Source: "..\mobile\scripts\build-ios.sh"; DestDir: "{app}\mobile\scripts"; Flags: ignoreversion
 Source: "..\钉钉互动卡片模板说明.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\DISCLAIMER.txt"; DestDir: "{app}"; Flags: ignoreversion
 

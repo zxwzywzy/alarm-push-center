@@ -17,6 +17,7 @@ Reject(()=>AppUpdateClient.Validate(release with { Sha256="bad" },"windows"),"di
 Reject(()=>AppUpdateClient.Validate(release with { Size=300L*1024*1024+1 },"windows"),"oversize");
 Reject(()=>AppUpdateClient.Validate(release with { Version="1.10.0-beta" },"windows"),"prerelease");
 Reject(()=>AppUpdateClient.Validate(release,"android"),"platform confusion");
+Reject(()=>AppUpdateClient.Validate(new AppRelease("1.2.0","AlarmHub-1.2.0-unsigned.ipa","https://github.com/zxwzywzy/alarm-push-center/releases/download/mobile-v1.2.0/AlarmHub-1.2.0-unsigned.ipa",sha,bytes.Length,"https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0"),"ios"),"retired platform rejected");
 Reject(()=>AppUpdateClient.Validate(release with { ApiUrl="https://api.github.com/repos/other/project/releases/assets/1" },"windows"),"API repository confusion");
 AppUpdateClient.Validate(release with { ApiUrl="https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/123" },"windows");count++;
 var json = JsonSerializer.Serialize(new ReleaseCatalog(1,new() { ["windows"]=release }),new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.SnakeCaseLower});
