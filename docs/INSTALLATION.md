@@ -6,7 +6,7 @@
 
 | 平台 | 发布页 | 主要文件 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [Windows 1.4.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0) | `AlarmPushCenter-Setup-1.4.0-win-x64.exe` |
+| Windows 10 / 11 x64 | [Windows 1.4.1](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.1) | `AlarmPushCenter-Setup-1.4.1-win-x64.exe` |
 | Cudy TR3000 v1 / OpenWrt 24.10 ARM64 | [OpenWrt 1.7.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/openwrt-v1.7.0) | `alarm-push-center_1.7.0-1_aarch64_cortex-a53.ipk` |
 | Android 8.0 及以上 | [手机 App 1.2.0](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | `AlarmHub-1.2.0-android.apk` |
 
@@ -99,7 +99,7 @@ Windows / OpenWrt 需要 .NET 10 SDK；Inno Setup 6/7 用于 EXE。安卓需要 
 
 ```powershell
 .\验证本地代码.ps1
-.\打包安装程序.ps1 -Version 1.4.0
+.\打包安装程序.ps1 -Version 1.4.1
 .\打包OpenWrt程序.ps1 -Version 1.7.0
 cd mobile
 npm ci

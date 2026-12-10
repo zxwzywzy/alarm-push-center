@@ -5,8 +5,12 @@ namespace AlarmPushCenter;
 
 public sealed partial class MainForm
 {
+    private bool _tiaImportInProgress;
+
     private async Task ImportTiaProDiagAsync(Button trigger, bool useRunningProject)
     {
+        if (_tiaImportInProgress) return;
+
         using var projectDialog = new OpenFileDialog
         {
             Title = "选择 TIA Portal V21 项目或归档",
@@ -34,17 +38,23 @@ public sealed partial class MainForm
             return;
         }
 
+        var rule = _config.Rules[_ruleIndex];
+        _tiaImportInProgress = true;
         trigger.Enabled = false;
         using var progress = new TiaImportProgressDialog();
-        progress.Show(this);
+        (string Message, string Title, MessageBoxIcon Icon) notice;
         try
         {
+            progress.Show(this);
+            IProgress<string> status = new Progress<string>(progress.SetStatus);
             var start = new ProcessStartInfo("powershell.exe")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
                 WorkingDirectory = AppContext.BaseDirectory
             };
             start.ArgumentList.Add("-NoProfile");
@@ -70,7 +80,7 @@ public sealed partial class MainForm
                 if (eventArgs.Data is null) return;
                 output.AppendLine(eventArgs.Data);
                 if (eventArgs.Data.StartsWith("PROGRESS|", StringComparison.OrdinalIgnoreCase))
-                    progress.SetStatus(eventArgs.Data[9..]);
+                    status.Report(eventArgs.Data[9..]);
             };
             process.ErrorDataReceived += (_, eventArgs) => { if (eventArgs.Data is not null) errors.AppendLine(eventArgs.Data); };
             if (!process.Start()) throw new InvalidOperationException("TIA Openness 扫描器启动失败。");
@@ -78,6 +88,7 @@ public sealed partial class MainForm
             process.BeginErrorReadLine();
             await process.WaitForExitAsync();
             process.WaitForExit();
+            if (_closing || IsDisposed) return;
 
             if (process.ExitCode != 0)
             {
@@ -88,37 +99,79 @@ public sealed partial class MainForm
             if (!File.Exists(outputDialog.FileName)) throw new InvalidOperationException("扫描完成，但没有生成报警总表。");
 
             var imported = ParseAlarmTextFile(outputDialog.FileName);
-            var result = output.ToString().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault(x => x.StartsWith("RESULT|", StringComparison.OrdinalIgnoreCase));
-            var resultParts = result?.Split('|') ?? [];
-            var textListFiles = resultParts.ElementAtOrDefault(6)?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
-            var textListEntries = textListFiles.Where(File.Exists).SelectMany(ParseAlarmTextListFile)
-                .GroupBy(x => $"{x.PlcName}\u001f{x.ListName}\u001f{x.From}\u001f{x.To}", StringComparer.Ordinal)
+            var lines = output.ToString().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var result = lines.LastOrDefault(x => x.StartsWith("RESULT|", StringComparison.OrdinalIgnoreCase));
+            if (result is null) throw new InvalidOperationException("TIA 扫描器未返回导出结果。请重新安装客户端后再试。");
+            var resultParts = result.Split('|');
+            var warnings = lines.Where(x => x.StartsWith("WARNING|", StringComparison.OrdinalIgnoreCase))
+                .Select(x => x[8..]).ToList();
+            var textListFiles = lines.Where(x => x.StartsWith("TEXTLIST|", StringComparison.OrdinalIgnoreCase))
+                .Select(x => x[9..]).ToArray();
+            if (textListFiles.Length == 0)
+                textListFiles = resultParts.ElementAtOrDefault(6)?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
+            var parsedEntries = new List<AlarmTextListEntry>();
+            foreach (var file in textListFiles)
+            {
+                try { parsedEntries.AddRange(ParseAlarmTextListFile(file).ToList()); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    warnings.Add($"无法读取 PLC 报警文本列表文件 {Path.GetFileName(file)}：{ex.Message}");
+                }
+            }
+            foreach (var warning in warnings) Log(new RuntimeEvent("warning", warning));
+            var warningSummary = warnings.Count == 0 ? "" : $"\n\n有 {warnings.Count} 项读取提示：{warnings[0]}\n完整详情见运行日志。";
+            var textListEntries = parsedEntries
+                .GroupBy(x => (x.PlcName, x.ListName, x.From, x.To))
                 .Select(x => x.First()).ToList();
             if (imported.Count == 0 && textListEntries.Count == 0)
             {
-                MessageBox.Show(this, "项目扫描完成，但没有找到可导出的 ProDiag 报警。请确认 FB 的编程语言为 ProDiag 且块状态一致。", "TIA ProDiag 导入", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                notice = ("没有读取到可导入的 ProDiag 报警或 PLC 报警文本列表。请确认项目有 ProDiag FB 或已配置 PLC 报警文本列表。" + warningSummary,
+                    "TIA ProDiag 导入", warnings.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
-            if (imported.Count > 0) MergeAlarmTexts(imported);
-            if (textListEntries.Count > 0) _config.Rules[_ruleIndex].AlarmTextLists = textListEntries;
-            var blockCount = resultParts.ElementAtOrDefault(2) ?? "-";
-            MessageBox.Show(this, $"已扫描 {blockCount} 个 ProDiag FB，导入 {imported.Count} 条报警文本、{textListEntries.Count} 条文本列表内容。\n\n总表：{outputDialog.FileName}\n\n内容已写入当前规则，请点击“保存配置”生效。", "TIA ProDiag 导入完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else
+            {
+                if (_ruleIndex < 0 || _ruleIndex >= _config.Rules.Count || !ReferenceEquals(_config.Rules[_ruleIndex], rule))
+                    throw new InvalidOperationException($"扫描期间当前报警规则已更改。导出文件已保存到 {outputDialog.FileName}，请切回原规则后重新读取。");
+                var importedTextListCount = textListEntries.Count;
+                if (imported.Count > 0) MergeAlarmTexts(imported);
+                if (textListEntries.Count > 0)
+                {
+                    // A failed PLC export must not remove previously imported entries for that PLC.
+                    if (warnings.Count > 0)
+                    {
+                        var exportedPlcs = textListEntries.Select(x => x.PlcName).ToHashSet(StringComparer.Ordinal);
+                        textListEntries.AddRange(rule.AlarmTextLists.Where(x => !exportedPlcs.Contains(x.PlcName)));
+                    }
+                    rule.AlarmTextLists = textListEntries;
+                }
+                var blockCount = resultParts.ElementAtOrDefault(2) ?? "-";
+                notice = ($"已扫描 {blockCount} 个 ProDiag FB，导入 {imported.Count} 条报警文本、{importedTextListCount} 条文本列表内容。\n\n总表：{outputDialog.FileName}\n\n内容已写入当前规则，请点击“保存配置”生效。" + warningSummary,
+                    warnings.Count == 0 ? "TIA ProDiag 导入完成" : "TIA ProDiag 部分导入完成",
+                    warnings.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "TIA ProDiag 导入失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (_closing || IsDisposed) return;
+            Log(new RuntimeEvent("error", $"TIA ProDiag 导入失败：{ex.Message}"));
+            notice = (ex.Message, "TIA ProDiag 导入失败", MessageBoxIcon.Error);
         }
+
         finally
         {
-            progress.Close();
-            trigger.Enabled = true;
+            _tiaImportInProgress = false;
+            if (!progress.IsDisposed) progress.Close();
+            if (!trigger.IsDisposed) trigger.Enabled = true;
         }
+
+        if (!_closing && !IsDisposed)
+            MessageBox.Show(this, notice.Message, notice.Title, MessageBoxButtons.OK, notice.Icon);
     }
 
     private static IEnumerable<AlarmTextListEntry> ParseAlarmTextListFile(string path)
     {
         var lines = File.ReadAllLines(path);
-        if (lines.Length < 2) yield break;
+        if (lines.Length == 0) throw new InvalidDataException("文件为空。");
         var headers = SplitDelimitedLine(lines[0]);
         int Column(string name) => headers.FindIndex(x => x.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
         var plc = Column("PLC名称");
@@ -126,7 +179,8 @@ public sealed partial class MainForm
         var from = Column("起始值");
         var to = Column("结束值");
         var text = Column("中文文本");
-        if (list < 0 || from < 0 || text < 0) yield break;
+        if (plc < 0 || list < 0 || from < 0 || text < 0)
+            throw new InvalidDataException("缺少 PLC 名称、文本列表、起始值或文本列。");
         string Cell(IReadOnlyList<string> row, int index) => index >= 0 && index < row.Count ? row[index].Trim() : "";
         foreach (var line in lines.Skip(1))
         {
@@ -180,7 +234,6 @@ internal sealed class TiaImportProgressDialog : Form
     public void SetStatus(string text)
     {
         if (IsDisposed) return;
-        if (InvokeRequired) { BeginInvoke(() => SetStatus(text)); return; }
         _status.Text = text;
     }
 }

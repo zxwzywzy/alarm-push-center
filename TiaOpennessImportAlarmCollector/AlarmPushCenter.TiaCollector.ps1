@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $collectorDll = Join-Path $PSScriptRoot 'AlarmPushCenter.TiaCollector.dll'
 if (-not (Test-Path -LiteralPath $collectorDll)) {
     [Console]::Error.WriteLine('ERROR|TIA Openness collector assembly was not found.')

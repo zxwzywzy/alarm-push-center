@@ -112,13 +112,14 @@ public static class Program
                             var container = item.GetService<SoftwareContainer>();
                             if (!(container?.Software is PlcSoftware plc)) continue;
                             Console.WriteLine("PROGRESS|正在扫描 PLC：" + Safe(plc.Name));
-                            TryExportAlarmTextLists(plc, outputPath, textListFiles);
+                            TryExportAlarmTextLists(plc, outputPath, tempRoot, textListFiles);
                             ScanGroup(project.Name, plc.Name, plc.BlockGroup, tempRoot, rows, ref proDiagBlocks, ref skippedBlocks);
                         }
                     }
 
                     var exportedRows = WriteCsv(outputPath, rows);
                     if (closeProject) project.Close();
+                    foreach (var file in textListFiles) Console.WriteLine("TEXTLIST|" + file);
                     Console.WriteLine("RESULT|" + exportedRows.ToString(CultureInfo.InvariantCulture) + "|" +
                                       proDiagBlocks.ToString(CultureInfo.InvariantCulture) + "|" +
                                       skippedBlocks.ToString(CultureInfo.InvariantCulture) + "|" + outputPath + "|" +
@@ -138,29 +139,31 @@ public static class Program
         }
     }
 
-    private static void TryExportAlarmTextLists(PlcSoftware plc, string alarmCsvPath, List<string> exportedFiles)
+    private static void TryExportAlarmTextLists(PlcSoftware plc, string alarmCsvPath, string tempRoot, List<string> exportedFiles)
     {
         try
         {
             Console.WriteLine("PROGRESS|导出 PLC 报警文本列表：" + Safe(plc.Name));
             var baseName = Path.GetFileNameWithoutExtension(alarmCsvPath);
             var safePlcName = string.Concat(plc.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            var path = Path.Combine(Path.GetDirectoryName(alarmCsvPath) ?? Environment.CurrentDirectory,
-                baseName + "_报警文本列表_" + safePlcName + ".xlsx");
+            // TIA refuses to overwrite an existing workbook. Use a fresh path for each export.
+            var workbookFolder = Directory.CreateDirectory(Path.Combine(tempRoot, "text-list-" + Guid.NewGuid().ToString("N")));
+            var path = Path.Combine(workbookFolder.FullName, "AlarmTextLists.xlsx");
             var provider = plc.GetService<PlcAlarmTextListProvider>();
             var result = provider.ExportToXlsx(new FileInfo(path));
             if (result.State == TextListXlsxResultState.Error)
                 throw new InvalidOperationException("TIA 返回文本列表导出失败：" + result.LogFilePath?.FullName);
             var actualPath = File.Exists(path) ? path : Path.ChangeExtension(path, ".xlsm");
             if (!File.Exists(actualPath)) throw new FileNotFoundException("TIA 未生成报警文本列表文件。", path);
-            var csvPath = Path.ChangeExtension(actualPath, ".csv");
+            var csvPath = Path.Combine(Path.GetDirectoryName(alarmCsvPath) ?? Environment.CurrentDirectory,
+                baseName + "_报警文本列表_" + safePlcName + ".csv");
             var count = WriteTextListCsv(actualPath, csvPath, plc.Name);
             exportedFiles.Add(csvPath);
             Console.WriteLine("PROGRESS|已导出 " + count.ToString(CultureInfo.InvariantCulture) + " 条报警文本列表内容：" + csvPath);
         }
         catch (Exception ex)
         {
-            Console.WriteLine("PROGRESS|未导出 PLC 报警文本列表 [" + Safe(plc.Name) + "]：" + Safe(ex.GetBaseException().Message));
+            Console.WriteLine("WARNING|未导出 PLC 报警文本列表 [" + Safe(plc.Name) + "]：" + Safe(ex.GetBaseException().Message));
         }
     }
 
@@ -251,7 +254,7 @@ public static class Program
             if (!block.IsConsistent)
             {
                 skippedBlocks++;
-                Console.WriteLine("PROGRESS|跳过不一致的 ProDiag FB：" + Safe(block.Name));
+                Console.WriteLine("WARNING|跳过不一致的 ProDiag FB：" + Safe(block.Name));
                 continue;
             }
 
@@ -262,7 +265,7 @@ public static class Program
             catch (Exception ex)
             {
                 skippedBlocks++;
-                Console.WriteLine("PROGRESS|跳过无法导出的 ProDiag FB [" + Safe(block.Name) + "]：" + Safe(ex.GetBaseException().Message));
+                Console.WriteLine("WARNING|跳过无法导出的 ProDiag FB [" + Safe(block.Name) + "]：" + Safe(ex.GetBaseException().Message));
                 continue;
             }
             foreach (var file in exportDirectory.GetFiles("*", SearchOption.AllDirectories))

@@ -4,7 +4,7 @@ Windows 客户端提供工业协议采集、报警字典与机器人交互配置
 
 ## 安装程序
 
-普通用户可从 [Windows 1.4.0 发布页](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0) 下载 `AlarmPushCenter-Setup-1.4.0-win-x64.exe`。安装包由 Inno Setup 生成，包含 Windows x64 自包含运行时，目标电脑无需预装 .NET 10，也不需要管理员权限。
+普通用户可从 [Windows 1.4.1 发布页](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.1) 下载 `AlarmPushCenter-Setup-1.4.1-win-x64.exe`。安装包由 Inno Setup 生成，包含 Windows x64 自包含运行时，目标电脑无需预装 .NET 10，也不需要管理员权限。
 
 - 程序默认安装到 `%LOCALAPPDATA%\Programs\AlarmPushCenter`。
 - 可写配置保存在 `%LOCALAPPDATA%\AlarmPushCenter\config.json`，升级和卸载程序不会删除现场配置。
@@ -14,7 +14,7 @@ Windows 客户端提供工业协议采集、报警字典与机器人交互配置
 开发者安装 Inno Setup 6/7 后，可运行：
 
 ```powershell
-.\打包安装程序.ps1 -Version 1.4.0
+.\打包安装程序.ps1 -Version 1.4.1
 ```
 
 脚本会发布 `win-x64` 自包含程序、执行离线自检、生成 `dist\AlarmPushCenter-Setup-<版本>-win-x64.exe`，并同时生成 SHA256 校验文件。

@@ -8,7 +8,7 @@ Windows 客户端、OpenWrt 插件和安卓 App 统一维护。**普通用户直
 
 | 平台 | 最新版本与安装包 | 安装说明 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [1.4.0 · Inno Setup EXE](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0) | [Windows 安装与升级](docs/INSTALLATION.md#windows-客户端) |
+| Windows 10 / 11 x64 | [1.4.1 · Inno Setup EXE](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.1) | [Windows 安装与升级](docs/INSTALLATION.md#windows-客户端) |
 | Cudy TR3000 v1 · OpenWrt 24.10 ARM64 | [1.7.0 · IPK](https://github.com/zxwzywzy/alarm-push-center/releases/tag/openwrt-v1.7.0) | [OpenWrt 安装与开关](docs/INSTALLATION.md#openwrt-插件) |
 | Android 8.0+ | [1.2.0 · APK](https://github.com/zxwzywzy/alarm-push-center/releases/tag/mobile-v1.2.0) | [安卓安装](docs/INSTALLATION.md#安卓-app) |
 
