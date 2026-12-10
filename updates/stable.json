@@ -2,13 +2,13 @@
   "schema": 1,
   "platforms": {
     "windows": {
-      "version": "1.4.0",
-      "file_name": "AlarmPushCenter-Setup-1.4.0-win-x64.exe",
-      "url": "https://github.com/zxwzywzy/alarm-push-center/releases/download/v1.4.0/AlarmPushCenter-Setup-1.4.0-win-x64.exe",
-      "sha256": "7ff65b5fe8d93d3e5e14bbe786d623312c3a21b76f0dadaa706bb7209820bdaf",
-      "size": 41821680,
-      "notes_url": "https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.0",
-      "api_url": "https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/670395201"
+      "version": "1.4.1",
+      "file_name": "AlarmPushCenter-Setup-1.4.1-win-x64.exe",
+      "url": "https://github.com/zxwzywzy/alarm-push-center/releases/download/v1.4.1/AlarmPushCenter-Setup-1.4.1-win-x64.exe",
+      "sha256": "b40c3a4e85f9cba5c597cfb8940c9f44a111c5076ff7361606e65203770f0843",
+      "size": 41812270,
+      "notes_url": "https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.1",
+      "api_url": "https://api.github.com/repos/zxwzywzy/alarm-push-center/releases/assets/860895841"
     },
     "openwrt": {
       "version": "1.7.0",
