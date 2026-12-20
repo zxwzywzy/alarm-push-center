@@ -56,7 +56,9 @@ public static class OfflineChecks
             var connectionGrid = Field<DataGridView>("_connectionGrid");
             Assert(connectionGrid.Columns.Count == 5 && connectionGrid.Columns[2].HeaderText == "连接状态", "概览应显示设备连接心跳表");
             Assert(Field<List<Panel>>("_pages").Count == 5 && Field<List<Button>>("_navigationButtons").Count == 5, "通知与交互、日志与历史应分别合并为统一工作区");
-            Assert(Field<TabControl>("_messageTabs").TabPages.Count == 2, "消息中心应使用通知通道与互动机器人双页签");
+            var messageScroll = Field<Panel>("_messageScroll");
+            Assert(messageScroll.AutoScroll && ReferenceEquals(Field<SurfacePanel>("_deliveryCard").Parent, Field<SurfacePanel>("_botPermissionsCard").Parent)
+                && messageScroll.Contains(Field<SurfacePanel>("_deliveryCard").Parent!), "通知与交互应在同一滚动工作区");
             Field<TextBox>("_sourceName").Text = "编辑后的设备一";
             Field<CheckBox>("_phoneEnabled").Checked = true;
             Field<TextBox>("_phoneNumber").Text = "13800138000";
@@ -70,7 +72,6 @@ public static class OfflineChecks
             Field<TextBox>("_sourceName").Text = "编辑后的设备二";
             Field<ComboBox>("_ruleSelector").SelectedIndex = 1;
             Field<ComboBox>("_targetSelector").SelectedIndex = 1;
-            Field<ComboBox>("_botTarget").SelectedIndex = 1;
             Field<TextBox>("_token").Text = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcd";
             Field<CheckBox>("_botEnabled").Checked = true;
             Field<CheckBox>("_botAllowWrite").Checked = true;
@@ -141,6 +142,16 @@ public static class OfflineChecks
                 && !FieldInForm(Field<ComboBox>("_dingDeliveryMode"))
                 && FieldInForm(Field<NumericUpDown>("_botColumns")) && !FieldInForm(Field<TextBox>("_botCardTemplate")),
                 "切回 Telegram 时应恢复 Telegram 专属字段");
+            var commandAction = Field<ComboBox>("_commandAction");
+            commandAction.SelectedIndex = 0;
+            Assert(!FieldInForm(Field<ComboBox>("_commandSource")), "普通回复动作不应显示 PLC 配置");
+            var device = Field<AppConfig>("_config").Sources[0];
+            device.Protocol = "opcua_prodiag";
+            Field<ComboBox>("_commandSource").SelectedIndex = 0;
+            commandAction.SelectedIndex = commandAction.Items.Count - 1;
+            Assert(FieldInForm(Field<TextBox>("_commandOpcNode")) && FieldInForm(Field<TextBox>("_commandOpcValue"))
+                && !FieldInForm(Field<NumericUpDown>("_commandDb")) && !FieldInForm(Field<NumericUpDown>("_commandAddress")),
+                "ProDiag 设备写入动作必须显示 OPC UA 节点和值，隐藏 S7 与 Modbus 地址");
         }
         finally { foreach (var file in Directory.GetFiles(folder)) File.Delete(file); Directory.Delete(folder); }
     }

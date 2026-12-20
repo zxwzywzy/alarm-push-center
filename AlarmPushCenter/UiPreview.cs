@@ -42,13 +42,13 @@ public static class UiPreview
             while (DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(30); }
         }
         var show = typeof(MainForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        foreach (var (page, name, messageTab) in new[] { (0, "overview", -1), (1, "devices", -1), (2, "rules", -1), (3, "message-delivery", 0), (3, "message-bot", 1), (4, "runtime", -1) })
+        foreach (var (page, name, messageSection) in new[] { (0, "overview", ""), (1, "devices", ""), (2, "rules", ""), (3, "message-delivery", "_deliveryCard"), (3, "message-bot", "_botPermissionsCard"), (3, "message-actions", "_botActionWorkspace"), (4, "runtime", "") })
         {
             show.Invoke(form, [page]); form.PerformLayout(); Application.DoEvents();
-            if (messageTab >= 0)
+            if (messageSection.Length > 0)
             {
-                var tabs = (TabControl)typeof(MainForm).GetField("_messageTabs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
-                tabs.SelectedIndex = messageTab;
+                var section = (Control)typeof(MainForm).GetField(messageSection, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+                typeof(MainForm).GetMethod("JumpToMessageSection", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [section]);
                 form.PerformLayout(); Application.DoEvents();
             }
             form.Refresh();

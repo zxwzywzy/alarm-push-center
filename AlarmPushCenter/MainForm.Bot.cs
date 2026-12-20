@@ -3,8 +3,6 @@ namespace AlarmPushCenter;
 public sealed partial class MainForm
 {
     private BotRuntime? _botRuntime;
-    private readonly ComboBox _botTarget = Combo();
-    private readonly Label _botCurrentTarget = new() { AutoSize = true, ForeColor = VisualTheme.Ink, Font = new Font("Microsoft YaHei UI", 11, FontStyle.Bold) };
     private readonly CheckBox _botEnabled = Toggle("启用双向交互");
     private readonly CheckBox _botAllowWrite = Toggle("允许 PLC 控制");
     private readonly CheckBox _botAlarmButtons = Toggle("报警推送显示操作按钮");
@@ -38,106 +36,93 @@ public sealed partial class MainForm
     private bool _loadingBot;
     private string? _legacyBotError;
     private Action<IReadOnlyList<(string Label, Control Control)>>? _layoutBotFields;
-    private SurfacePanel? _botServiceCard;
-    private SurfacePanel? _unsupportedBotCard;
-    private TabControl? _botSections;
+    private Action<IReadOnlyList<(string Label, Control Control)>>? _layoutCommandFields;
+    private SurfacePanel? _botPermissionsCard;
+    private SurfacePanel? _botDialogueCard;
+    private TableLayoutPanel? _botActionWorkspace;
+    private Button? _botPreviewButton;
 
-    private Panel BuildBotPage(bool embedded = false)
+    private void AddBotSettings(TableLayoutPanel content)
     {
-        var (page, content) = ScrollablePage();
-        if (!embedded) AddBlock(content, PageBanner("CONVERSATIONAL CONTROL", "让机器人真正参与现场处置", "统一配置菜单、状态查询、历史报警和需要二次确认的 PLC 控制。", "04", Color.FromArgb(139, 92, 246)));
-        var top = new SurfacePanel { Height = 112, BackColor = Color.FromArgb(252, 253, 255) };
-        top.Controls.Add(new Label { Text = "交互服务", AutoSize = true, Location = new Point(26, 18), ForeColor = Color.FromArgb(35, 48, 75), Font = new Font("Microsoft YaHei UI", 10, FontStyle.Bold) });
-        top.Controls.Add(new Label { Text = "选择通知目标并控制双向交互服务", AutoSize = true, Location = new Point(26, 44), ForeColor = VisualTheme.Muted, Font = new Font("Microsoft YaHei UI", 8) });
-        _botTarget.Width = 360;
-        var targetShell = new InputShell(_botTarget) { Location = new Point(26, 64), Width = 390, Visible = !embedded };
-        _botCurrentTarget.Location = new Point(28, 69);
-        _botCurrentTarget.Visible = embedded;
-        _botEnabled.Location = new Point(440, 64);
-        var service = ActionButton("启动 / 停止服务", true);
-        service.Location = new Point(650, 65);
-        service.Click += async (_, _) => await ToggleMonitorAsync();
-        top.Controls.AddRange([targetShell, _botCurrentTarget, _botEnabled, service]);
-        _botServiceCard = top;
-        AddBlock(content, top);
-        _unsupportedBotCard = HintCard("仅消息推送", "当前渠道支持报警通知，请在通知通道中配置接收地址。");
-        AddBlock(content, _unsupportedBotCard);
-        if (!embedded) AddBlock(content, HintCard("机器人配置说明", "Telegram：通知页填写机器人令牌，交互页填写管理员数字 ID。企业微信：填写智能机器人标识和密钥。钉钉：填写应用标识和密钥；使用按钮还需互动卡片模板 ID。"));
-        _botTarget.SelectedIndexChanged += (_, _) =>
-        {
-            if (_loadingBot || _refreshingSelectors || _botTarget.SelectedIndex < 0 || _botTarget.SelectedIndex == _targetIndex) return;
-            var index = _botTarget.SelectedIndex;
-            if (!SaveFromUi(false)) { LoadBotToUi(); return; }
-            _targetIndex = index; LoadConfigToUi();
-        };
-        var sections = new TabControl { Height = 1080, Dock = DockStyle.Top, Font = new Font("Microsoft YaHei UI", 10, FontStyle.Bold), Padding = new Point(20, 7) };
-        _botSections = sections;
-        var settingsTab = new TabPage("连接与对话") { BackColor = AppBackground, AutoScroll = true };
-        var actionsTab = new TabPage("按钮与PLC动作") { BackColor = AppBackground, AutoScroll = true };
-        var settingsContent = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(14), BackColor = AppBackground };
-        settingsContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var actionsContent = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(14), BackColor = AppBackground };
-        actionsContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        settingsTab.Controls.Add(settingsContent); actionsTab.Controls.Add(actionsContent); sections.TabPages.AddRange([settingsTab, actionsTab]);
-        var permissions = AdaptiveFormCard("交互权限", "连接凭据在通知通道中配置。收件人与交互授权用户分别设置。", [
+        _botPermissionsCard = AdaptiveFormCard("交互权限", "启用接收命令后启动服务。管理员 ID 仅决定谁可操作机器人。", [
+            ("双向交互", (Control)_botEnabled),
             ("允许交互的用户 ID（每行一个）", (Control)_botAdmins), ("PLC 写入权限", _botAllowWrite),
             ("报警消息按钮", _botAlarmButtons),
             ("钉钉互动卡片模板标识", _botCardTemplate), ("Telegram 按钮列数", _botColumns)
         ], out _layoutBotFields);
-        AddBlock(settingsContent, permissions);
+        AddBlock(content, _botPermissionsCard);
         foreach (var (key, label) in new[] { ("reply", "发送自定义回复"), ("status", "查询运行状态"), ("history", "查看历史报警"), ("menu", "显示菜单"), ("link", "打开链接"), ("plc_write", "写入 PLC") }) _commandAction.Items.Add(new Option(key, label));
-        var workspace = new TableLayoutPanel { Height = 970, ColumnCount = 2, BackColor = Color.Transparent };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 256)); workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var library = Surface("02  交互动作", "每个按钮对应一条可配置命令", 970);
+        var workspace = new TableLayoutPanel { Height = 420, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
+        _botActionWorkspace = workspace;
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270)); workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var library = Surface("快捷菜单", "选择、添加或删除操作按钮。", 420);
         library.Dock = DockStyle.Fill; library.Margin = new Padding(0, 0, 18, 0);
-        var commandHost = new Panel { Location = new Point(16, 112), Size = new Size(218, 530), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+        var commandHost = new Panel { Location = new Point(12, 118), Size = new Size(218, 235), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
         commandHost.Controls.Add(_commandList); library.Controls.Add(commandHost);
         var actions = new FlowLayoutPanel { Location = new Point(14, 64), AutoSize = true };
         var add = SmallButton("＋ 新增"); add.MinimumSize = new Size(80, 36);
         var remove = SmallButton("删除"); remove.MinimumSize = new Size(70, 36);
-        add.Click += (_, _) => { CaptureCommand(); _botDefinitions.Add(new BotCommandDefinition { Command = "/action_" + (_botDefinitions.Count + 1), Button = "新动作", Reply = "请输入回复内容" }); _commandIndex = _botDefinitions.Count - 1; RefreshCommandList(); LoadCommand(); };
-        remove.Click += (_, _) => { if (_commandIndex < 0) return; _botDefinitions.RemoveAt(_commandIndex); _commandIndex = Math.Min(_commandIndex, _botDefinitions.Count - 1); RefreshCommandList(); LoadCommand(); };
+        add.Click += (_, _) =>
+        {
+            CaptureCommand();
+            var number = 1;
+            while (_botDefinitions.Any(x => x.Command.Equals($"/action_{number}", StringComparison.OrdinalIgnoreCase))) number++;
+            _botDefinitions.Add(new BotCommandDefinition { Command = $"/action_{number}", Button = "新动作", Reply = "" });
+            _commandIndex = _botDefinitions.Count - 1;
+            RefreshCommandList();
+            LoadCommand();
+        };
+        remove.Click += (_, _) =>
+        {
+            if (_commandIndex < 0) return;
+            _botDefinitions.RemoveAt(_commandIndex);
+            _commandIndex = Math.Min(_commandIndex, _botDefinitions.Count - 1);
+            RefreshCommandList();
+            LoadCommand();
+            UpdateBotPreview();
+        };
         actions.Controls.AddRange([add, remove]); library.Controls.Add(actions);
-        var examples = SmallButton("添加示例菜单"); examples.Location = new Point(18, 910); examples.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        var examples = SmallButton("添加示例菜单"); examples.Location = new Point(14, 366); examples.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
         examples.Click += (_, _) =>
         {
             CaptureCommand();
             foreach (var item in new[] { new BotCommandDefinition { Command = "/status", Button = "设备状态", Action = "status", Reply = "{status}" }, new BotCommandDefinition { Command = "/history", Button = "历史报警", Action = "history", Reply = "" }, new BotCommandDefinition { Command = "/help", Button = "联系值班员", Reply = "请联系值班室：请在这里填写联系方式。" }, new BotCommandDefinition { Command = "/menu", Button = "返回菜单", Action = "menu", Reply = "请选择需要的操作。" } })
                 if (!_botDefinitions.Any(x => x.Command == item.Command)) _botDefinitions.Add(item);
-            _legacyBotError = null; _commandIndex = 0; RefreshCommandList(); LoadCommand();
+            _legacyBotError = null; _commandIndex = 0; RefreshCommandList(); LoadCommand(); UpdateBotPreview();
         };
         library.Controls.Add(examples);
-        var editor = FormCard("动作编辑器", "修改后点击保存。PLC 控制始终先展示地址并要求一次性确认。", [
+        var editor = AdaptiveFormCard("动作编辑器", "设置命令及行为。PLC 写入会要求二次确认。", [
             ("命令，例如 /status", (Control)_commandName), ("按钮文字", _commandButton), ("执行动作", _commandAction), ("状态", _commandEnabled),
             ("目标设备", _commandSource), ("写入类型", _commandWriteType), ("S7 DB 编号", _commandDb), ("字节 / 寄存器地址", _commandAddress),
             ("S7 位编号", _commandBit), ("S7 / Modbus 写入值", _commandValue),
             ("OPC UA 写入节点 ID", _commandOpcNode), ("OPC UA 数据类型", _commandOpcType),
             ("OPC UA 写入值", _commandOpcValue), ("OPC UA 脉冲恢复值", _commandOpcResetValue),
             ("脉冲毫秒（0 为保持）", _commandPulse), ("回复 / 成功提示 / 链接", _commandReply)
-        ]);
-        editor.Dock = DockStyle.Fill;
-        workspace.Controls.Add(library, 0, 0); workspace.Controls.Add(editor, 1, 0); AddBlock(actionsContent, workspace);
+        ], out _layoutCommandFields);
+        editor.Dock = DockStyle.Top;
+        editor.Margin = Padding.Empty;
+        workspace.Controls.Add(library, 0, 0); workspace.Controls.Add(editor, 1, 0); AddBlock(content, workspace);
         _commandList.DrawItem += DrawCommand;
         _commandList.SelectedIndexChanged += (_, _) => { if (_loadingBot) return; CaptureCommand(); _commandIndex = _commandList.SelectedIndex; LoadCommand(); };
-        _commandAction.SelectedIndexChanged += (_, _) => UpdatePlcFields();
-        _commandSource.SelectedIndexChanged += (_, _) => UpdatePlcFields();
-        _commandWriteType.SelectedIndexChanged += (_, _) => UpdatePlcFields();
-        AddBlock(settingsContent, FormCard("对话内容", "回复可用 {user}、{args}、{time}、{status}。", [("欢迎消息", (Control)_botWelcome), ("未知命令回复", _botUnknown)]));
-        var preview = ActionButton("预览当前配置", false);
-        preview.Click += (_, _) => { CaptureCommand(); UpdateBotPreview(); };
-        AddBlock(settingsContent, preview); AddBlock(settingsContent, _botPreview);
-        AddBlock(content, sections);
-        return page;
+        _commandAction.SelectedIndexChanged += (_, _) => { if (!_loadingBot) UpdatePlcFields(); };
+        _commandSource.SelectedIndexChanged += (_, _) => { if (!_loadingBot) UpdatePlcFields(); };
+        _commandWriteType.SelectedIndexChanged += (_, _) => { if (!_loadingBot) UpdatePlcFields(); };
+        _botDialogueCard = FormCard("对话内容", "回复可用 {user}、{args}、{time}、{status}。", [("欢迎消息", (Control)_botWelcome), ("未知命令回复", _botUnknown)]);
+        AddBlock(content, _botDialogueCard);
+        _botPreviewButton = ActionButton("刷新对话预览", false);
+        _botPreviewButton.Click += (_, _) => { CaptureCommand(); UpdateBotPreview(); };
+        AddBlock(content, _botPreviewButton); AddBlock(content, _botPreview);
     }
 
     private void UpdateBotPlatformFields(string channel)
     {
         var supported = channel is "telegram" or "dingtalk" or "wecom";
-        if (_botServiceCard is not null) _botServiceCard.Visible = supported;
-        if (_botSections is not null) _botSections.Visible = supported;
-        if (_unsupportedBotCard is not null) _unsupportedBotCard.Visible = !supported;
+        foreach (var control in new Control?[] { _botPermissionsCard, _botDialogueCard, _botActionWorkspace, _botPreviewButton, _botPreview, _jumpInteraction, _jumpActions, _jumpPreview })
+            if (control is not null) control.Visible = supported;
         var fields = new List<(string Label, Control Control)>
         {
+            ("双向交互", _botEnabled),
             ("允许交互的用户 ID（每行一个）", _botAdmins),
             ("PLC 写入权限", _botAllowWrite),
             ("报警消息按钮", _botAlarmButtons)
@@ -153,8 +138,6 @@ public sealed partial class MainForm
         try
         {
             var target = _config.Targets[_targetIndex];
-            _botCurrentTarget.Text = $"当前目标：{target.Name}  ·  {ChannelLabel(target.Channel)}";
-            Fill(_botTarget, _config.Targets.Select(x => new Option(x.Id, x.Name + " · " + ChannelLabel(x.Channel))), _targetIndex);
             _botEnabled.Checked = BotInteraction.Enabled(target); _botAllowWrite.Checked = target.Params.Get("allow_plc_write") == "是";
             _botAlarmButtons.Checked = BotInteraction.ShowButtonsOnAlarm(target);
             _botClientId.Text = target.Params.Get("bot_client_id"); _botSecret.Text = target.Params.Get("bot_client_secret");
@@ -223,7 +206,7 @@ public sealed partial class MainForm
     {
         var enabled = SelectedKey(_commandAction) == "plc_write";
         var source = _config.Sources.FirstOrDefault(x => x.Id == SelectedKey(_commandSource));
-        var opc = enabled && source?.Protocol == "opcua";
+        var opc = enabled && (source?.Protocol is "opcua" or "opcua_prodiag");
         var s7 = enabled && source?.Protocol == "s7";
         var modbus = enabled && source?.Protocol is "modbus_tcp" or "modbus_rtu";
         _commandSource.Enabled = enabled;
@@ -232,6 +215,43 @@ public sealed partial class MainForm
         _commandAddress.Enabled = s7 || modbus; _commandValue.Enabled = s7 || modbus;
         _commandOpcNode.Enabled = opc; _commandOpcType.Enabled = opc; _commandOpcValue.Enabled = opc; _commandOpcResetValue.Enabled = opc;
         _commandPulse.Enabled = s7 || opc || (modbus && _commandWriteType.Text == "bit");
+        var fields = new List<(string Label, Control Control)>
+        {
+            ("命令，例如 /status", _commandName),
+            ("按钮文字", _commandButton),
+            ("执行动作", _commandAction),
+            ("状态", _commandEnabled)
+        };
+        if (enabled)
+        {
+            fields.Add(("目标设备", _commandSource));
+            if (s7)
+            {
+                fields.Add(("DB 编号", _commandDb));
+                fields.Add(("字节偏移", _commandAddress));
+                fields.Add(("位编号", _commandBit));
+                fields.Add(("写入值（0 / 1）", _commandValue));
+            }
+            if (modbus)
+            {
+                fields.Add(("写入类型", _commandWriteType));
+                fields.Add(("线圈 / 寄存器地址", _commandAddress));
+                fields.Add(("写入值", _commandValue));
+            }
+            if (opc)
+            {
+                fields.Add(("OPC UA 写入节点 ID", _commandOpcNode));
+                fields.Add(("OPC UA 数据类型", _commandOpcType));
+                fields.Add(("OPC UA 写入值", _commandOpcValue));
+                fields.Add(("OPC UA 脉冲恢复值", _commandOpcResetValue));
+            }
+            if (_commandPulse.Enabled) fields.Add(("脉冲毫秒（0 为保持）", _commandPulse));
+        }
+        fields.Add((SelectedKey(_commandAction) == "link" ? "链接地址" : enabled ? "成功提示" : "回复内容", _commandReply));
+        if (_botActionWorkspace is not null)
+            _botActionWorkspace.Height = Math.Max(420, 92 + fields.Chunk(2).Sum(row =>
+                row.Max(x => x.Control is TextBox { Multiline: true } ? x.Control.Height + 22 : 46) + 46));
+        _layoutCommandFields?.Invoke(fields);
     }
     private void RefreshCommandList()
     {
@@ -243,8 +263,10 @@ public sealed partial class MainForm
     {
         if (e.Index < 0 || e.Index >= _botDefinitions.Count) return;
         var item = _botDefinitions[e.Index]; var selected = e.Index == _commandList.SelectedIndex;
-        using var brush = new SolidBrush(selected ? Color.FromArgb(240, 236, 255) : Color.White); e.Graphics.FillRectangle(brush, e.Bounds);
-        TextRenderer.DrawText(e.Graphics, item.Button.Length == 0 ? "未命名动作" : item.Button, new Font("Microsoft YaHei UI", 10, FontStyle.Bold), new Rectangle(e.Bounds.X + 14, e.Bounds.Y + 8, e.Bounds.Width - 24, 24), selected ? PrimaryColor : VisualTheme.Ink, TextFormatFlags.EndEllipsis);
+        using var brush = new SolidBrush(selected ? Color.FromArgb(227, 242, 235) : Color.White); e.Graphics.FillRectangle(brush, e.Bounds);
+        if (selected) { using var indicator = new SolidBrush(PrimaryColor); e.Graphics.FillRectangle(indicator, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height); }
+        using var itemFont = new Font("Microsoft YaHei UI", 10, FontStyle.Bold);
+        TextRenderer.DrawText(e.Graphics, item.Button.Length == 0 ? "未命名动作" : item.Button, itemFont, new Rectangle(e.Bounds.X + 14, e.Bounds.Y + 8, e.Bounds.Width - 24, 24), selected ? PrimaryColor : VisualTheme.Ink, TextFormatFlags.EndEllipsis);
         TextRenderer.DrawText(e.Graphics, item.Command + (item.Action == "plc_write" ? "  ·  PLC" : ""), Font, new Rectangle(e.Bounds.X + 14, e.Bounds.Y + 34, e.Bounds.Width - 24, 22), VisualTheme.Muted, TextFormatFlags.EndEllipsis);
     }
     private void UpdateBotPreview()

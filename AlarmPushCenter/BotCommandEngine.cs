@@ -91,10 +91,10 @@ public sealed class BotCommandEngine(NotificationTarget target, IReadOnlyList<So
             var address = source.Protocol switch
             {
                 "s7" => $"DB{definition.DbNumber}.DBX{definition.Address}.{definition.Bit} → {definition.Value}",
-                "opcua" => $"节点 {definition.OpcNodeId}\n{definition.OpcDataType} → {definition.OpcValue}",
+                "opcua" or "opcua_prodiag" => $"节点 {definition.OpcNodeId}\n{definition.OpcDataType} → {definition.OpcValue}",
                 _ => $"{definition.WriteType} 地址 {definition.Address} → {definition.Value}"
             };
-            var reset = source.Protocol == "opcua" && definition.PulseMs > 0 ? $"，恢复值 {definition.OpcResetValue}" : "";
+            var reset = (source.Protocol is "opcua" or "opcua_prodiag") && definition.PulseMs > 0 ? $"，恢复值 {definition.OpcResetValue}" : "";
             return new BotReply($"确认控制设备「{source.Name}」\n{address}\n脉冲：{definition.PulseMs}ms{reset}\n60 秒内确认，过期需重新发起。",
                 [new BotButton("确认执行", "/confirm " + nonce), new BotButton("取消", "/cancel " + nonce)]);
         }

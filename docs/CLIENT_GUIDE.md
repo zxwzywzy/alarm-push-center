@@ -4,7 +4,7 @@ Windows 客户端提供工业协议采集、报警字典与机器人交互配置
 
 ## 安装程序
 
-普通用户可从 [Windows 1.4.2 发布页](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.2) 下载 `AlarmPushCenter-Setup-1.4.2-win-x64.exe`。安装包由 Inno Setup 生成，包含 Windows x64 自包含运行时，目标电脑无需预装 .NET 10，也不需要管理员权限。
+普通用户可从 [Windows 1.4.3 发布页](https://github.com/zxwzywzy/alarm-push-center/releases/tag/v1.4.3) 下载 `AlarmPushCenter-Setup-1.4.3-win-x64.exe`。安装包由 Inno Setup 生成，包含 Windows x64 自包含运行时，目标电脑无需预装 .NET 10，也不需要管理员权限。
 
 - 程序默认安装到 `%LOCALAPPDATA%\Programs\AlarmPushCenter`。
 - 可写配置保存在 `%LOCALAPPDATA%\AlarmPushCenter\config.json`，升级和卸载程序不会删除现场配置。
@@ -14,7 +14,7 @@ Windows 客户端提供工业协议采集、报警字典与机器人交互配置
 开发者安装 Inno Setup 6/7 后，可运行：
 
 ```powershell
-.\打包安装程序.ps1 -Version 1.4.2
+.\打包安装程序.ps1 -Version 1.4.3
 ```
 
 脚本会发布 `win-x64` 自包含程序、执行离线自检、生成 `dist\AlarmPushCenter-Setup-<版本>-win-x64.exe`，并同时生成 SHA256 校验文件。
@@ -36,10 +36,10 @@ dotnet run --project .\AlarmPushCenter\AlarmPushCenter.csproj -- --config .\conf
 1. 在“设备配置”顶部新增、选择或删除设备，填写名称、协议、轮询间隔与连接参数。
 2. 在“报警规则”顶部管理多条规则，并选择每条规则所属的设备。“匹配与消息 / 报警文本库”使用页签分区；文本库按 AlarmId 覆盖设备原始文本，可手工导入，也可直接扫描 TIA ProDiag。
 3. “运行记录”统一放置实时日志和历史报警。历史报警要求先选择当前设备再查询，只展示该设备最近 20 条记录并按每页 10 条翻页；清理设备历史需要连续两次确认。机器人中的历史报警也先显示当前已连接设备，选择设备后再分页返回记录。
-4. 在“通知与交互”统一管理 Telegram、钉钉、企业微信、飞书或自定义 Webhook。“通知通道”和“互动机器人”使用页签切换，并共同编辑当前通知目标。
-5. “互动机器人”内部再分为“连接与对话”和“按钮与 PLC 动作”，配置管理员、命令、按钮、回复和 PLC 动作；本地预览不会发送消息或写入设备。
+4. 在“通知与交互”统一管理 Telegram、钉钉、企业微信、飞书或自定义 Webhook。选定通知目标后，在同一页面连续配置连接、接收人、交互权限、菜单和对话。
+5. 使用顶部的区段按钮快速定位交互权限、菜单动作和对话预览。动作编辑器按协议展示写入参数，本地预览不发送消息或写入设备。
 6. 点击“保存配置”。切换条目会保留当前编辑内容，但只有保存后才写入文件。删除设备前需先删除或重新关联其规则。
-7. 按需点击“测试当前目标”，确认通知正常后启动服务。测试按钮会实际发送消息。
+7. 按需点击“保存并测试”，配置保存后向当前目标实际发送测试消息，顶部显示本次发送状态。确认通知正常后启动服务。
 
 运行期间保存的新配置，在停止并重新启动监控后生效。关闭窗口前请保存修改。
 

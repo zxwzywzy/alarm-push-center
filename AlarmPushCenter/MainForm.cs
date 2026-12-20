@@ -15,7 +15,15 @@ public sealed partial class MainForm : Form
     private readonly Label _pageSubtitle = new() { AutoSize = true, Font = new Font("Microsoft YaHei UI", 9), ForeColor = Color.FromArgb(100, 116, 139) };
     private readonly List<Panel> _pages = [];
     private readonly List<Button> _navigationButtons = [];
-    private readonly TabControl _messageTabs = new() { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, ItemSize = new Size(180, 46), SizeMode = TabSizeMode.Fixed, Font = new Font("Microsoft YaHei UI", 10, FontStyle.Bold) };
+    private Panel? _messageScroll;
+    private SurfacePanel? _deliveryCard;
+    private Button? _jumpInteraction;
+    private Button? _jumpActions;
+    private Button? _jumpPreview;
+    private readonly Button _messageTestButton = ActionButton("保存并测试", true);
+    private readonly Label _messageTestResult = new() { AutoSize = true, ForeColor = VisualTheme.Muted, Font = new Font("Microsoft YaHei UI", 9), Text = "尚未测试" };
+    private readonly Dictionary<string, (string Text, Color Color)> _messageTestResults = new(StringComparer.OrdinalIgnoreCase);
+    private bool _messageTestRunning;
     private readonly StatusPill _servicePill = new() { Font = new Font("Microsoft YaHei UI", 9, FontStyle.Bold) };
 
     private readonly Label _statusValue = MetricValue("未运行", PrimaryColor);
@@ -57,6 +65,7 @@ public sealed partial class MainForm : Form
     private readonly DataGridView _targetParams = ParamsGrid();
     private Action<IReadOnlyList<(string Label, Control Control)>>? _layoutDeliveryFields;
     private SurfacePanel? _targetExtensionCard;
+    private SurfacePanel? _dingGroupHelp;
 
     public MainForm(string configPath)
     {
@@ -204,11 +213,8 @@ public sealed partial class MainForm : Form
         return page;
     }
 
-    private Panel BuildTargetPage(bool embedded = false)
+    private void AddDeliverySettings(TableLayoutPanel content)
     {
-        var (page, content) = ScrollablePage();
-        if (!embedded) AddBlock(content, PageBanner("MESSAGE DELIVERY", "一个地方管理所有通知渠道", "Telegram、企业微信、钉钉及 Webhook 均使用统一的配置与测试流程。", "03", VisualTheme.Accent));
-        if (!embedded) AddBlock(content, BuildCollectionToolbar("target"));
         foreach (var channel in ConfigDefaults.Channels) _channel.Items.Add(new Option(channel, ChannelLabel(channel)));
         _dingDeliveryMode.Items.AddRange([new Option("group", "群聊"), new Option("users", "个人（企业成员 userId）")]);
         SelectKey(_dingDeliveryMode, "group");
@@ -218,58 +224,68 @@ public sealed partial class MainForm : Form
             UpdateDeliveryFields();
         };
         _dingDeliveryMode.SelectedIndexChanged += (_, _) => UpdateDeliveryFields();
-        var targetCard = AdaptiveFormCard("通知目标", "按当前渠道填写凭据和接收目标。", [
+        _deliveryCard = AdaptiveFormCard("连接与接收", "配置当前机器人的连接凭据及报警收件人。", [
             ("目标名称", (Control)_targetName), ("渠道类型", _channel), ("运行状态", _targetEnabled), ("Telegram 机器人令牌", _token),
             ("网络回调地址", _webhookUrl), ("钉钉接收方式", _dingDeliveryMode),
             ("钉钉群会话 ID", _dingConversation), ("接收人 ID", _recipients),
             ("机器人标识", _botClientId), ("机器人密钥", _botSecret)
         ], out _layoutDeliveryFields);
-        AddBlock(content, targetCard);
+        AddBlock(content, _deliveryCard);
+        _dingGroupHelp = HintCard("获取钉钉群会话 ID", "群 ID 可留空。启用双向交互并启动服务，在目标群 @机器人 发送 /status，系统收到消息后会自动保存群 ID。");
+        AddBlock(content, _dingGroupHelp);
         _targetExtensionCard = GridCard("Webhook 消息模板", "使用 {message} 作为报警消息占位符。", _targetParams, 220);
         AddBlock(content, _targetExtensionCard);
-        var testPanel = Surface("连通性测试", "发送测试消息不会触发现场设备操作。", 100);
-        var test = ActionButton("测试当前目标", false);
-        test.Location = new Point(24, 48);
-        test.Click += async (_, _) => await TestCurrentTargetAsync();
-        testPanel.Controls.Add(test);
-        AddBlock(content, testPanel);
-        return page;
     }
 
     private Panel BuildMessageCenterPage()
     {
         var page = new Panel { Dock = DockStyle.Fill, BackColor = AppBackground, Padding = new Padding(28, 18, 28, 28) };
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = AppBackground };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1, BackColor = AppBackground };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var targetToolbar = BuildCollectionToolbar("target");
         targetToolbar.Dock = DockStyle.Fill;
-        targetToolbar.Margin = new Padding(0, 0, 0, 14);
-        _messageTabs.Appearance = TabAppearance.Normal;
-        _messageTabs.Padding = new Point(24, 8);
-        _messageTabs.DrawItem += (_, e) =>
+        targetToolbar.Margin = new Padding(0, 0, 0, 8);
+        var (scroll, content) = ScrollablePage();
+        _messageScroll = scroll;
+        content.Padding = new Padding(0, 0, 14, 20);
+        AddDeliverySettings(content);
+        AddBotSettings(content);
+        var shortcuts = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 3, 0, 3), BackColor = AppBackground };
+        Button SectionButton(string label, Func<Control?> section)
         {
-            var selected = e.Index == _messageTabs.SelectedIndex;
-            using var background = new SolidBrush(selected ? PrimaryColor : Color.FromArgb(226, 233, 246));
-            e.Graphics.FillRectangle(background, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, _messageTabs.TabPages[e.Index].Text, _messageTabs.Font, e.Bounds,
-                selected ? Color.White : Color.FromArgb(55, 68, 95), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        };
-        var delivery = new TabPage("通知通道") { BackColor = AppBackground, Padding = new Padding(0) };
-        var interaction = new TabPage("互动机器人") { BackColor = AppBackground, Padding = new Padding(0) };
-        delivery.Controls.Add(BuildTargetPage(true));
-        interaction.Controls.Add(BuildBotPage(true));
-        _messageTabs.TabPages.AddRange([delivery, interaction]);
+            var button = ActionButton(label, false);
+            button.Click += (_, _) => JumpToMessageSection(section());
+            shortcuts.Controls.Add(button);
+            return button;
+        }
+        SectionButton("连接与接收", () => _deliveryCard);
+        _jumpInteraction = SectionButton("交互权限", () => _botPermissionsCard);
+        _jumpActions = SectionButton("菜单与动作", () => _botActionWorkspace);
+        _jumpPreview = SectionButton("对话与预览", () => _botDialogueCard);
+        var service = ActionButton("启停服务", false);
+        service.Click += async (_, _) => { if (_monitorButton.Enabled) await ToggleMonitorAsync(); };
+        shortcuts.Controls.Add(service);
+        _messageTestButton.Click += async (_, _) => await TestCurrentTargetAsync();
+        shortcuts.Controls.Add(_messageTestButton);
+        _messageTestResult.Margin = new Padding(8, 15, 0, 0);
+        _messageTestResult.AutoEllipsis = true;
+        _messageTestResult.AutoSize = false;
+        _messageTestResult.Size = new Size(205, 24);
+        shortcuts.Controls.Add(_messageTestResult);
         layout.Controls.Add(targetToolbar, 0, 0);
-        layout.Controls.Add(_messageTabs, 0, 1);
+        layout.Controls.Add(shortcuts, 0, 1);
+        layout.Controls.Add(scroll, 0, 2);
         page.Controls.Add(layout);
         return page;
     }
 
-    private void OpenMessageCenter(int tab)
+    private void JumpToMessageSection(Control? section)
     {
-        ShowPage(3);
-        _messageTabs.SelectedIndex = Math.Clamp(tab, 0, _messageTabs.TabCount - 1);
+        if (section is null || _messageScroll is null || !section.Visible) return;
+        _messageScroll.AutoScrollPosition = new Point(0, Math.Max(0, section.Top));
     }
 
     private Panel BuildLogPage()
@@ -363,6 +379,7 @@ public sealed partial class MainForm : Form
         UpdateDeliveryFields();
         RefreshMetrics();
         LoadBotToUi();
+        RefreshMessageTestResult();
     }
 
     private bool SaveFromUi(bool persist = true)
@@ -504,13 +521,41 @@ public sealed partial class MainForm : Form
 
     private async Task TestCurrentTargetAsync()
     {
-        if (!SaveFromUi()) return;
+        if (_messageTestRunning || !SaveFromUi()) return;
+        var target = _config.Targets[_targetIndex];
+        _messageTestRunning = true;
+        _messageTestButton.Enabled = false;
+        _messageTestButton.Text = "测试中…";
+        _messageTestResults[target.Id] = ("正在发送测试消息…", VisualTheme.Muted);
+        RefreshMessageTestResult();
         try
         {
-            var result = await NotifierFactory.Create(_config.Targets[_targetIndex]).SendAsync("这是一条工业报警推送中心的测试消息。", CancellationToken.None);
-            MessageBox.Show(this, $"已发送 {result} 个目标。", "测试成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var result = await NotifierFactory.Create(target).SendAsync("这是一条工业报警推送中心的测试消息。", CancellationToken.None);
+            _messageTestResults[target.Id] = ($"{DateTime.Now:HH:mm} · 发送成功（{result}）", PrimaryColor);
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "测试失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex)
+        {
+            _messageTestResults[target.Id] = ($"{DateTime.Now:HH:mm} · 测试失败", Color.FromArgb(190, 52, 67));
+            if (!_closing && !IsDisposed) MessageBox.Show(this, ex.Message, "测试失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _messageTestRunning = false;
+            if (!IsDisposed)
+            {
+                _messageTestButton.Enabled = true;
+                _messageTestButton.Text = "保存并测试";
+                RefreshMessageTestResult();
+            }
+        }
+    }
+
+    private void RefreshMessageTestResult()
+    {
+        if (_config.Targets.Count == 0) return;
+        var result = _messageTestResults.GetValueOrDefault(_config.Targets[_targetIndex].Id, ("尚未测试", VisualTheme.Muted));
+        _messageTestResult.Text = result.Item1;
+        _messageTestResult.ForeColor = result.Item2;
     }
 
     private async Task TestEnabledTargetsAsync()
@@ -823,6 +868,7 @@ public sealed partial class MainForm : Form
         }
         _layoutDeliveryFields?.Invoke(fields);
         if (_targetExtensionCard is not null) _targetExtensionCard.Visible = channel == "custom_webhook";
+        if (_dingGroupHelp is not null) _dingGroupHelp.Visible = isDingTalk && !personal;
         UpdateBotPlatformFields(channel);
     }
 
