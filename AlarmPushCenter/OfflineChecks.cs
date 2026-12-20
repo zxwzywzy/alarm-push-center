@@ -105,6 +105,42 @@ public static class OfflineChecks
             var persisted = (bool)typeof(MainForm).GetMethod("SaveFromUi", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(form, [true])!;
             Assert(persisted && store.Load().Sources[0].Params.Get("active_count_node_id") == countNode,
                 "保存配置后带引号 NodeId 应完整写入文件");
+
+            Field<ComboBox>("_channel").SelectedIndex = Array.IndexOf(ConfigDefaults.Channels, "dingtalk");
+            Field<ComboBox>("_dingDeliveryMode").SelectedIndex = 1;
+            Field<TextBox>("_recipients").Text = "offline-user";
+            Field<TextBox>("_botClientId").Text = "offline-client";
+            Field<TextBox>("_botSecret").Text = "offline-secret";
+            Field<CheckBox>("_botEnabled").Checked = false;
+            Field<CheckBox>("_botAlarmButtons").Checked = false;
+            Field<CheckBox>("_targetEnabled").Checked = true;
+            bool FieldInForm(Control control)
+                => (control.Parent is InputShell ? control.Parent.Parent : control.Parent)?.Parent is TableLayoutPanel;
+            Assert(Field<TextBox>("_recipients").Enabled && !Field<TextBox>("_dingConversation").Enabled,
+                "钉钉个人模式应启用接收人输入并禁用群会话输入");
+            Assert(FieldInForm(Field<TextBox>("_recipients")) && FieldInForm(Field<TextBox>("_botClientId"))
+                && !FieldInForm(Field<TextBox>("_token")) && !FieldInForm(Field<TextBox>("_dingConversation"))
+                && !FieldInForm(Field<TextBox>("_webhookUrl")), "钉钉个人通知应只显示个人接收配置");
+            Assert(FieldInForm(Field<TextBox>("_botCardTemplate")) && !FieldInForm(Field<NumericUpDown>("_botColumns")),
+                "钉钉交互配置应隐藏 Telegram 专属项");
+            Assert((bool)typeof(MainForm).GetMethod("SaveFromUi", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(form, [true])!,
+                "钉钉个人通知配置应能保存");
+            var ding = store.Load().Targets[1];
+            Assert(ding.Params.Get("ding_message_target") == "users" && ding.Recipients.SequenceEqual(["offline-user"]),
+                "个人接收方式和 userId 必须写入配置");
+            Field<ComboBox>("_targetSelector").SelectedIndex = 0;
+            Field<ComboBox>("_targetSelector").SelectedIndex = 1;
+            Assert(Field<ComboBox>("_dingDeliveryMode").SelectedIndex == 1 && Field<TextBox>("_recipients").Text == "offline-user",
+                "切换通知目标后应恢复个人模式和接收人");
+            Field<ComboBox>("_dingDeliveryMode").SelectedIndex = 0;
+            Assert(FieldInForm(Field<TextBox>("_dingConversation")) && !FieldInForm(Field<TextBox>("_recipients")),
+                "钉钉群聊应显示群会话 ID 并隐藏个人接收人");
+            Field<ComboBox>("_dingDeliveryMode").SelectedIndex = 1;
+            Field<ComboBox>("_targetSelector").SelectedIndex = 0;
+            Assert(FieldInForm(Field<TextBox>("_token")) && FieldInForm(Field<TextBox>("_recipients"))
+                && !FieldInForm(Field<ComboBox>("_dingDeliveryMode"))
+                && FieldInForm(Field<NumericUpDown>("_botColumns")) && !FieldInForm(Field<TextBox>("_botCardTemplate")),
+                "切回 Telegram 时应恢复 Telegram 专属字段");
         }
         finally { foreach (var file in Directory.GetFiles(folder)) File.Delete(file); Directory.Delete(folder); }
     }

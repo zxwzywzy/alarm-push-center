@@ -37,6 +37,10 @@ public sealed partial class MainForm
     private int _commandIndex = -1;
     private bool _loadingBot;
     private string? _legacyBotError;
+    private Action<IReadOnlyList<(string Label, Control Control)>>? _layoutBotFields;
+    private SurfacePanel? _botServiceCard;
+    private SurfacePanel? _unsupportedBotCard;
+    private TabControl? _botSections;
 
     private Panel BuildBotPage(bool embedded = false)
     {
@@ -54,7 +58,10 @@ public sealed partial class MainForm
         service.Location = new Point(650, 65);
         service.Click += async (_, _) => await ToggleMonitorAsync();
         top.Controls.AddRange([targetShell, _botCurrentTarget, _botEnabled, service]);
+        _botServiceCard = top;
         AddBlock(content, top);
+        _unsupportedBotCard = HintCard("仅消息推送", "当前渠道支持报警通知，请在通知通道中配置接收地址。");
+        AddBlock(content, _unsupportedBotCard);
         if (!embedded) AddBlock(content, HintCard("机器人配置说明", "Telegram：通知页填写机器人令牌，交互页填写管理员数字 ID。企业微信：填写智能机器人标识和密钥。钉钉：填写应用标识和密钥；使用按钮还需互动卡片模板 ID。"));
         _botTarget.SelectedIndexChanged += (_, _) =>
         {
@@ -64,6 +71,7 @@ public sealed partial class MainForm
             _targetIndex = index; LoadConfigToUi();
         };
         var sections = new TabControl { Height = 1080, Dock = DockStyle.Top, Font = new Font("Microsoft YaHei UI", 10, FontStyle.Bold), Padding = new Point(20, 7) };
+        _botSections = sections;
         var settingsTab = new TabPage("连接与对话") { BackColor = AppBackground, AutoScroll = true };
         var actionsTab = new TabPage("按钮与PLC动作") { BackColor = AppBackground, AutoScroll = true };
         var settingsContent = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(14), BackColor = AppBackground };
@@ -71,12 +79,12 @@ public sealed partial class MainForm
         var actionsContent = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Padding = new Padding(14), BackColor = AppBackground };
         actionsContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         settingsTab.Controls.Add(settingsContent); actionsTab.Controls.Add(actionsContent); sections.TabPages.AddRange([settingsTab, actionsTab]);
-        AddBlock(settingsContent, FormCard("连接与权限", "按所选平台填写连接凭据，并设置允许操作机器人的用户。", [
-            ("机器人标识 / 应用标识", (Control)_botClientId), ("机器人密钥", _botSecret),
-            ("允许交互的用户 ID（每行一个）", _botAdmins), ("PLC 写入权限", _botAllowWrite),
+        var permissions = AdaptiveFormCard("交互权限", "连接凭据在通知通道中配置。收件人与交互授权用户分别设置。", [
+            ("允许交互的用户 ID（每行一个）", (Control)_botAdmins), ("PLC 写入权限", _botAllowWrite),
             ("报警消息按钮", _botAlarmButtons),
             ("钉钉互动卡片模板标识", _botCardTemplate), ("Telegram 按钮列数", _botColumns)
-        ]));
+        ], out _layoutBotFields);
+        AddBlock(settingsContent, permissions);
         foreach (var (key, label) in new[] { ("reply", "发送自定义回复"), ("status", "查询运行状态"), ("history", "查看历史报警"), ("menu", "显示菜单"), ("link", "打开链接"), ("plc_write", "写入 PLC") }) _commandAction.Items.Add(new Option(key, label));
         var workspace = new TableLayoutPanel { Height = 970, ColumnCount = 2, BackColor = Color.Transparent };
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 256)); workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -122,6 +130,23 @@ public sealed partial class MainForm
         return page;
     }
 
+    private void UpdateBotPlatformFields(string channel)
+    {
+        var supported = channel is "telegram" or "dingtalk" or "wecom";
+        if (_botServiceCard is not null) _botServiceCard.Visible = supported;
+        if (_botSections is not null) _botSections.Visible = supported;
+        if (_unsupportedBotCard is not null) _unsupportedBotCard.Visible = !supported;
+        var fields = new List<(string Label, Control Control)>
+        {
+            ("允许交互的用户 ID（每行一个）", _botAdmins),
+            ("PLC 写入权限", _botAllowWrite),
+            ("报警消息按钮", _botAlarmButtons)
+        };
+        if (channel == "dingtalk") fields.Add(("钉钉互动卡片模板 ID", _botCardTemplate));
+        if (channel == "telegram") fields.Add(("Telegram 按钮列数", _botColumns));
+        _layoutBotFields?.Invoke(fields);
+    }
+
     private void LoadBotToUi()
     {
         _loadingBot = true;
@@ -149,17 +174,21 @@ public sealed partial class MainForm
 
     private void SaveBotFields(NotificationTarget target)
     {
+        if (target.Channel is not ("telegram" or "dingtalk" or "wecom")) return;
         CaptureCommand();
         target.Params["receive_enabled"] = JsonValues.Element(_botEnabled.Checked ? "是" : "否");
         target.Params["allow_plc_write"] = JsonValues.Element(_botAllowWrite.Checked ? "是" : "否");
         target.Params["alarm_show_buttons"] = JsonValues.Element(_botAlarmButtons.Checked ? "是" : "否");
         target.Params["admin_ids"] = JsonValues.Element(_botAdmins.Text.Trim());
-        target.Params["bot_client_id"] = JsonValues.Element(_botClientId.Text.Trim());
-        target.Params["bot_client_secret"] = JsonValues.Element(_botSecret.Text.Trim());
-        target.Params["card_template_id"] = JsonValues.Element(_botCardTemplate.Text.Trim());
+        if (target.Channel is "dingtalk" or "wecom")
+        {
+            target.Params["bot_client_id"] = JsonValues.Element(_botClientId.Text.Trim());
+            target.Params["bot_client_secret"] = JsonValues.Element(_botSecret.Text.Trim());
+        }
+        if (target.Channel == "dingtalk") target.Params["card_template_id"] = JsonValues.Element(_botCardTemplate.Text.Trim());
         target.Params["welcome_text"] = JsonValues.Element(_botWelcome.Text);
         target.Params["unknown_reply"] = JsonValues.Element(_botUnknown.Text);
-        target.Params["button_columns"] = JsonValues.Element(_botColumns.Value.ToString());
+        if (target.Channel == "telegram") target.Params["button_columns"] = JsonValues.Element(_botColumns.Value.ToString());
         if (_legacyBotError is null) target.Params["command_defs"] = JsonValues.Element(BotInteraction.Serialize(_botDefinitions));
     }
 

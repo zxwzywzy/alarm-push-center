@@ -52,7 +52,11 @@ public sealed partial class MainForm : Form
     private readonly TextBox _token = Input(true);
     private readonly TextBox _webhookUrl = Input();
     private readonly TextBox _recipients = Multiline(62);
+    private readonly ComboBox _dingDeliveryMode = Combo();
+    private readonly TextBox _dingConversation = Input();
     private readonly DataGridView _targetParams = ParamsGrid();
+    private Action<IReadOnlyList<(string Label, Control Control)>>? _layoutDeliveryFields;
+    private SurfacePanel? _targetExtensionCard;
 
     public MainForm(string configPath)
     {
@@ -206,11 +210,23 @@ public sealed partial class MainForm : Form
         if (!embedded) AddBlock(content, PageBanner("MESSAGE DELIVERY", "一个地方管理所有通知渠道", "Telegram、企业微信、钉钉及 Webhook 均使用统一的配置与测试流程。", "03", VisualTheme.Accent));
         if (!embedded) AddBlock(content, BuildCollectionToolbar("target"));
         foreach (var channel in ConfigDefaults.Channels) _channel.Items.Add(new Option(channel, ChannelLabel(channel)));
-        _channel.SelectedIndexChanged += (_, _) => LoadParameterGrid(_targetParams, ConfigDefaults.MergeTargetParams(SelectedKey(_channel), null));
-        AddBlock(content, FormCard("通知目标", "填写推送凭据与接收目标。敏感信息仅保存在本地配置文件。", [
-            ("目标名称", (Control)_targetName), ("渠道类型", _channel), ("运行状态", _targetEnabled), ("Telegram 机器人令牌", _token), ("网络回调地址", _webhookUrl), ("Telegram 会话 ID（每行一个）", _recipients)
-        ]));
-        AddBlock(content, GridCard("渠道扩展参数", "Webhook 模板等。机器人命令、按钮及 PLC 控制请切换到“互动机器人”页签。", _targetParams, 255));
+        _dingDeliveryMode.Items.AddRange([new Option("group", "群聊"), new Option("users", "个人（企业成员 userId）")]);
+        SelectKey(_dingDeliveryMode, "group");
+        _channel.SelectedIndexChanged += (_, _) =>
+        {
+            LoadTargetParameterGrid(ConfigDefaults.MergeTargetParams(SelectedKey(_channel), null));
+            UpdateDeliveryFields();
+        };
+        _dingDeliveryMode.SelectedIndexChanged += (_, _) => UpdateDeliveryFields();
+        var targetCard = AdaptiveFormCard("通知目标", "按当前渠道填写凭据和接收目标。", [
+            ("目标名称", (Control)_targetName), ("渠道类型", _channel), ("运行状态", _targetEnabled), ("Telegram 机器人令牌", _token),
+            ("网络回调地址", _webhookUrl), ("钉钉接收方式", _dingDeliveryMode),
+            ("钉钉群会话 ID", _dingConversation), ("接收人 ID", _recipients),
+            ("机器人标识", _botClientId), ("机器人密钥", _botSecret)
+        ], out _layoutDeliveryFields);
+        AddBlock(content, targetCard);
+        _targetExtensionCard = GridCard("Webhook 消息模板", "使用 {message} 作为报警消息占位符。", _targetParams, 220);
+        AddBlock(content, _targetExtensionCard);
         var testPanel = Surface("连通性测试", "发送测试消息不会触发现场设备操作。", 100);
         var test = ActionButton("测试当前目标", false);
         test.Location = new Point(24, 48);
@@ -341,7 +357,10 @@ public sealed partial class MainForm : Form
         _token.Text = target.Token;
         _webhookUrl.Text = target.WebhookUrl;
         _recipients.Text = string.Join(Environment.NewLine, target.Recipients);
-        LoadParameterGrid(_targetParams, target.Params);
+        SelectKey(_dingDeliveryMode, target.Params.Get("ding_message_target", "group"));
+        _dingConversation.Text = target.Params.Get("ding_conversation_id");
+        LoadTargetParameterGrid(target.Params);
+        UpdateDeliveryFields();
         RefreshMetrics();
         LoadBotToUi();
     }
@@ -357,7 +376,16 @@ public sealed partial class MainForm : Form
             var oldRule = updated.Rules[_ruleIndex];
             updated.Rules[_ruleIndex] = new AlarmRule { Id = oldRule.Id, Name = Required(_ruleName.Text, "规则名称"), SourceId = SelectedKey(_ruleSource), Enabled = _ruleEnabled.Checked, Severity = _severity.Text, MatchCode = _matchCode.Text.Trim(), MatchKey = _matchKey.Text.Trim(), MatchValue = _matchValue.Text.Trim(), CooldownSeconds = (double)_cooldown.Value, AlarmTexts = ReadAlarmTexts(), AlarmTextLists = oldRule.AlarmTextLists, MessageTemplate = _messageTemplate.Text.Trim(), RecoveryTemplate = _recoveryTemplate.Text.Trim(), Note = _note.Text.Trim() };
             var oldTarget = updated.Targets[_targetIndex];
-            updated.Targets[_targetIndex] = new NotificationTarget { Id = oldTarget.Id, Name = Required(_targetName.Text, "目标名称"), Channel = SelectedKey(_channel), Enabled = _targetEnabled.Checked, Token = _token.Text.Trim(), WebhookUrl = _webhookUrl.Text.Trim(), Recipients = _recipients.Lines.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList(), Params = ReadParameterGrid(_targetParams) };
+            var channel = SelectedKey(_channel);
+            var targetParameters = ConfigDefaults.MergeTargetParams(channel, oldTarget.Channel == channel ? oldTarget.Params : null);
+            if (channel == "custom_webhook")
+                foreach (var (key, value) in ReadParameterGrid(_targetParams)) targetParameters[key] = value;
+            updated.Targets[_targetIndex] = new NotificationTarget { Id = oldTarget.Id, Name = Required(_targetName.Text, "目标名称"), Channel = channel, Enabled = _targetEnabled.Checked, Token = _token.Text.Trim(), WebhookUrl = _webhookUrl.Text.Trim(), Recipients = _recipients.Lines.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList(), Params = targetParameters };
+            if (updated.Targets[_targetIndex].Channel == "dingtalk")
+            {
+                updated.Targets[_targetIndex].Params["ding_message_target"] = JsonValues.Element(SelectedKey(_dingDeliveryMode));
+                updated.Targets[_targetIndex].Params["ding_conversation_id"] = JsonValues.Element(_dingConversation.Text.Trim());
+            }
             SaveBotFields(updated.Targets[_targetIndex]);
             if (persist) _store.Save(updated);
             _config = updated;
@@ -749,6 +777,55 @@ public sealed partial class MainForm : Form
         }
     }
 
+    private void LoadTargetParameterGrid(IReadOnlyDictionary<string, JsonElement> parameters)
+    {
+        LoadParameterGrid(_targetParams, parameters.Where(x => x.Key == "payload_template")
+            .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private void UpdateDeliveryFields()
+    {
+        var channel = SelectedKey(_channel);
+        var isDingTalk = channel == "dingtalk";
+        var personal = SelectedKey(_dingDeliveryMode) == "users";
+        _dingDeliveryMode.Enabled = isDingTalk;
+        _dingConversation.Enabled = isDingTalk && !personal;
+        _recipients.Enabled = channel == "telegram" || (isDingTalk && personal);
+        var fields = new List<(string Label, Control Control)>
+        {
+            ("目标名称", _targetName), ("渠道类型", _channel), ("运行状态", _targetEnabled)
+        };
+        switch (channel)
+        {
+            case "telegram":
+                fields.Add(("Telegram 机器人令牌", _token));
+                fields.Add(("Telegram 会话 ID（每行一个）", _recipients));
+                break;
+            case "dingtalk":
+                fields.Add(("钉钉接收方式", _dingDeliveryMode));
+                fields.Add(("应用 Client ID", _botClientId));
+                fields.Add(("应用 Client Secret", _botSecret));
+                if (personal) fields.Add(("企业成员 userId（每行一个）", _recipients));
+                else
+                {
+                    fields.Add(("群会话 ID（openConversationId）", _dingConversation));
+                    fields.Add(("群机器人 Webhook（使用 Webhook 推送时填写）", _webhookUrl));
+                }
+                break;
+            case "wecom":
+                fields.Add(("企业微信群机器人 Webhook", _webhookUrl));
+                fields.Add(("智能机器人 Bot ID（双向交互）", _botClientId));
+                fields.Add(("智能机器人 Secret（双向交互）", _botSecret));
+                break;
+            default:
+                fields.Add(("Webhook 地址", _webhookUrl));
+                break;
+        }
+        _layoutDeliveryFields?.Invoke(fields);
+        if (_targetExtensionCard is not null) _targetExtensionCard.Visible = channel == "custom_webhook";
+        UpdateBotPlatformFields(channel);
+    }
+
     private static Dictionary<string, JsonElement> ReadParameterGrid(DataGridView grid)
     {
         var result = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
@@ -823,6 +900,53 @@ public sealed partial class MainForm : Form
         }
         card.Resize += (_, _) => form.Width = Math.Max(200, card.Width - 40);
         card.Controls.Add(form); return card;
+    }
+
+    // Keep input controls alive when changing platforms; only the relevant field panels
+    // participate in layout, so hidden fields leave no empty rows.
+    private static SurfacePanel AdaptiveFormCard(string title, string description,
+        IReadOnlyList<(string Label, Control Control)> fields,
+        out Action<IReadOnlyList<(string Label, Control Control)>> layout)
+    {
+        var card = FormCard(title, description, fields);
+        var form = card.Controls.OfType<TableLayoutPanel>().Single();
+        var panels = fields.Select((field, index) => (field.Control,
+            Panel: (Panel)form.GetControlFromPosition(index % 2, index / 2)!))
+            .ToDictionary(x => x.Control, x => x.Panel);
+        var hidden = new Panel { Visible = false, Size = Size.Empty };
+        card.Controls.Add(hidden);
+        layout = active =>
+        {
+            card.SuspendLayout();
+            form.SuspendLayout();
+            try
+            {
+                form.Controls.Clear();
+                hidden.Controls.Clear();
+                form.RowStyles.Clear();
+                var rows = active.Chunk(2).ToArray();
+                form.RowCount = rows.Length;
+                var height = 0;
+                for (var row = 0; row < rows.Length; row++)
+                {
+                    var rowHeight = rows[row].Max(x => x.Control is TextBox { Multiline: true } ? x.Control.Height + 22 : 46) + 46;
+                    form.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
+                    height += rowHeight;
+                    for (var column = 0; column < rows[row].Length; column++)
+                    {
+                        var (label, control) = rows[row][column];
+                        var panel = panels[control];
+                        panel.Controls.OfType<Label>().Single().Text = label;
+                        form.Controls.Add(panel, column, row);
+                    }
+                }
+                foreach (var panel in panels.Values.Where(panel => panel.Parent != form)) hidden.Controls.Add(panel);
+                form.Height = height;
+                card.Height = 92 + height;
+            }
+            finally { form.ResumeLayout(true); card.ResumeLayout(true); }
+        };
+        return card;
     }
     private static SurfacePanel EditorCard(string title, string description, Control editor)
     {
