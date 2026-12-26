@@ -1,11 +1,14 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.4.3"
+  #define MyAppVersion "1.4.4"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\artifacts\installer-publish"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
+#endif
+#ifndef ChineseMessagesFile
+  #define ChineseMessagesFile "compiler:Languages\ChineseSimplified.isl"
 #endif
 
 #define MyAppName "工业报警推送中心"
@@ -41,7 +44,7 @@ VersionInfoDescription={#MyAppName} 安装程序
 VersionInfoProductName={#MyAppName}
 
 [Languages]
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesesimp"; MessagesFile: "{#ChineseMessagesFile}"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式："; Flags: unchecked

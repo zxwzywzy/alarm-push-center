@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Ports;
 using System.Net;
@@ -284,6 +285,67 @@ public static class OfflineChecks
             AlarmTextLists = textListRule.AlarmTextLists
         };
         Assert(MessageRenderer.ResolveAlarmText(dynamicTextListRule, textListSignal) == "区域：上一PLC急停按下", "没有固定映射时仍应支持按运行时关联值解析动态文本列表");
+
+        // SimaticAssociatedAlarmValue string body = switch (4 bytes) + UTF-8
+        // length (4 bytes) + UTF-8 text. The wrapper's Length is not the text.
+        static byte[] UnionBody(uint selector, byte[] payload)
+        {
+            var body = new byte[4 + payload.Length];
+            BinaryPrimitives.WriteUInt32LittleEndian(body, selector);
+            payload.CopyTo(body, 4);
+            return body;
+        }
+        const string plant = "MA010 X轴 02";
+        var utf8 = Encoding.UTF8.GetBytes(plant);
+        var stringPayload = new byte[4 + utf8.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(stringPayload, utf8.Length);
+        utf8.CopyTo(stringPayload, 4);
+        var stringUnion = UnionBody(13, stringPayload);
+        Assert(stringUnion.Length == 21 && Equals(OpcUaProDiagSource.UnwrapAssociatedValue(stringUnion), plant), "ProDiag 应解码包含中文的 UTF-8 字符串联合值，而不是显示长度 21");
+        var extension = new Opc.Ua.ExtensionObject { Body = stringUnion };
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(extension), plant), "ProDiag 应解析 ExtensionObject 中的字符串联合值");
+        var encodedWrapper = new { Length = stringUnion.Length, SwitchValue = 13u, Body = stringUnion };
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(encodedWrapper), plant), "关联值包装器必须读取 Body，而不是长度或 SwitchValue");
+        var wrapperDictionary = Opc.UaFx.OpcDataTypeDictionary.Parse("""
+            <opc:TypeDictionary xmlns:opc="http://opcfoundation.org/BinarySchema/" xmlns:tns="urn:apc-check" TargetNamespace="urn:apc-check" DefaultByteOrder="LittleEndian">
+              <opc:StructuredType Name="AlarmWrapper">
+                <opc:Field Name="Length" TypeName="opc:Int32"/>
+                <opc:Field Name="Body" TypeName="opc:Byte" LengthField="Length"/>
+              </opc:StructuredType>
+            </opc:TypeDictionary>
+            """);
+        var sdkWrapper = new Opc.UaFx.OpcDataObject(wrapperDictionary.GetType("AlarmWrapper"));
+        sdkWrapper.GetField("Length").Value = stringUnion.Length;
+        sdkWrapper.GetField("Body").Value = stringUnion;
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(sdkWrapper), plant), "真实 SDK 结构的 LengthField 元数据必须跳过，正确解码 Body");
+        var unionDictionary = Opc.UaFx.OpcDataTypeDictionary.Parse("""
+            <opc:TypeDictionary xmlns:opc="http://opcfoundation.org/BinarySchema/" xmlns:tns="urn:apc-check" TargetNamespace="urn:apc-check" DefaultByteOrder="LittleEndian">
+              <opc:StructuredType Name="SimaticUnion">
+                <opc:Field Name="SwitchField" TypeName="opc:UInt32"/>
+                <opc:Field Name="UInt16" TypeName="opc:UInt16" SwitchField="SwitchField" SwitchValue="8"/>
+                <opc:Field Name="String" TypeName="opc:String" SwitchField="SwitchField" SwitchValue="13"/>
+              </opc:StructuredType>
+            </opc:TypeDictionary>
+            """);
+        var sdkUnion = new Opc.UaFx.OpcDataObject(unionDictionary.GetType("SimaticUnion"));
+        sdkUnion.GetField("SwitchField").Value = 13u;
+        sdkUnion.GetField("String").Value = plant;
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(sdkUnion), plant), "SDK 已解码联合结构时必须选择实际存在的 String 字段");
+        sdkUnion.GetField("SwitchField").Value = 8u;
+        sdkUnion.GetField("UInt16").Value = (ushort)5;
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(sdkUnion), (ushort)5), "联合类型切换后应读取当前有效数值，忽略非活动字符串字段");
+        Assert(OpcUaProDiagSource.UnwrapAssociatedValue(new { Length = 21, SwitchValue = 13u }) is null, "只有元数据时不得误报长度为实际关联值");
+        var servoSignal = OpcUaProDiagSource.BuildSignal("00530362", "@4%s@故障", true, 500, "PLC", "Servo", DateTime.UtcNow, false, true, "servo-1", new Dictionary<int, object?> { [4] = encodedWrapper });
+        Assert(servoSignal.Text == plant + "故障", "原始报警文本应展开字符串关联值");
+        var servoRule = new AlarmRule { AlarmTexts = [new AlarmText { Code = "00530362", Text = "@4%s@故障" }] };
+        Assert(MessageRenderer.ResolveAlarmText(servoRule, servoSignal) == plant + "故障", "本地报警文本库应正确渲染字符串关联值");
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(UnionBody(2, [1])), true), "布尔关联值应按联合类型解码");
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(UnionBody(3, [0xFE, 0xFF])), (short)-2), "带符号整数关联值应保留负号");
+        Assert(Equals(OpcUaProDiagSource.UnwrapAssociatedValue(UnionBody(8, [5, 0])), (ushort)5), "UInt16 关联值应按联合类型解码");
+        var numericUnionSignal = OpcUaProDiagSource.BuildSignal("00380FD1", "原始文本", true, 500, "PLC", "Test", DateTime.UtcNow, false, true, "numeric-union", new Dictionary<int, object?> { [4] = UnionBody(8, [5, 0]) });
+        Assert(MessageRenderer.ResolveAlarmText(dynamicTextListRule, numericUnionSignal) == "区域：上一PLC急停按下", "二进制联合值仍应正确充当动态文本列表索引");
+        Assert(OpcUaProDiagSource.ResolveAssociatedValuePlaceholders("@4%s@故障", new Dictionary<string, object?> { ["associated_value_4"] = stringUnion[..^1] }) == "@4%s@故障", "截断的关联值应保留未解析占位符，不得显示错误文字");
+        Assert(OpcUaProDiagSource.UnwrapAssociatedValue(UnionBody(13, [1, 0, 0, 0, 0xFF])) is null, "非法 UTF-8 关联值不得产生乱码");
         foreach (var (channel, json) in new[] { ("telegram", "{\"ok\":true}"), ("wecom", "{\"errcode\":0}"), ("dingtalk", "{\"errcode\":0}"), ("feishu", "{\"code\":0}") })
         {
             using var doc = JsonDocument.Parse(json);

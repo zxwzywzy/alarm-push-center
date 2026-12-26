@@ -276,13 +276,13 @@ public sealed class OpcUaProDiagSource : SourceAdapter
                 var listName = format[2..].Trim();
                 object? lookupValue = null;
                 if (!string.IsNullOrWhiteSpace(fixedTextListName) && listName.Equals(fixedTextListName, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(fixedTextListIndex)) lookupValue = fixedTextListIndex;
-                else if (values.TryGetValue($"associated_value_{index}", out var eventValue)) lookupValue = eventValue;
+                else if (values.TryGetValue($"associated_value_{index}", out var eventValue)) lookupValue = UnwrapAssociatedValue(eventValue);
                 if (lookupValue is null) return match.Value;
                 var resolved = ResolveTextListValue(textLists, listName, lookupValue);
                 return resolved ?? match.Value;
             }
-            if (!values.TryGetValue($"associated_value_{index}", out var value) || value is null) return match.Value;
-            return FormatAssociatedValue(value, format);
+            if (!values.TryGetValue($"associated_value_{index}", out var value) || UnwrapAssociatedValue(value) is not { } decoded) return match.Value;
+            return FormatAssociatedValue(decoded, format);
         });
 
     private static string? ResolveTextListValue(IReadOnlyList<AlarmTextListEntry>? entries, string listName, object value)
@@ -310,7 +310,6 @@ public sealed class OpcUaProDiagSource : SourceAdapter
 
     private static string FormatAssociatedValue(object value, string format)
     {
-        value = UnwrapAssociatedValue(value) ?? value;
         var spec = format.Trim();
         try
         {
@@ -336,26 +335,89 @@ public sealed class OpcUaProDiagSource : SourceAdapter
         catch { return Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""; }
     }
 
-    private static object? UnwrapAssociatedValue(object? value, int depth = 0)
+    // Siemens SimaticAssociatedAlarmValue is a Union. Some SDK/server combinations
+    // expose the decoded member, others expose an ExtensionObject (including its
+    // byte length). Never use Length, TypeId or SwitchField as the alarm value.
+    internal static object? UnwrapAssociatedValue(object? value, int depth = 0)
     {
-        if (value is null || depth > 5) return value;
+        if (value is null || depth > 8) return null;
         if (value is Opc.Ua.Variant variant) return UnwrapAssociatedValue(variant.Value, depth + 1);
         if (value is Opc.Ua.ExtensionObject extension) return UnwrapAssociatedValue(extension.Body, depth + 1);
+        if (value is byte[] body) return DecodeAssociatedValueBody(body);
         if (value is OpcDataObject data)
         {
-            var selected = data.GetFields().FirstOrDefault(field => field.Exists && field.HasValue && field.Value is not null &&
-                !field.Name.Contains("Switch", StringComparison.OrdinalIgnoreCase));
-            return selected is null ? null : UnwrapAssociatedValue(selected.Value, depth + 1);
+            var fields = data.GetFields().ToArray();
+            var metadata = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var field in fields)
+            {
+                if (field.LengthField is { } length) metadata.Add(length.Name);
+                if (field.SwitchField is { } selector) metadata.Add(selector.Name);
+            }
+            var payload = fields.Where(field => field.Exists && field.HasValue && field.Value is not null &&
+                !metadata.Contains(field.Name) && !IsAssociatedValueMetadata(field.Name)).ToArray();
+            // The active union member is identified by the SDK's Exists flag. A
+            // generic binary ExtensionObject normally has just a Body field left.
+            // Reject ambiguous structures rather than silently reporting metadata.
+            return payload.Length == 1 ? UnwrapAssociatedValue(payload[0].Value, depth + 1) : null;
         }
         var type = value.GetType();
         if (type.IsPrimitive || value is string or decimal or DateTime or Guid) return value;
-        var property = type.GetProperties().FirstOrDefault(item => item.CanRead && item.GetIndexParameters().Length == 0 &&
-            item.Name is not ("TypeId" or "BinaryEncodingId" or "XmlEncodingId" or "JsonEncodingId" or "SwitchValue"));
-        if (property is not null)
+        // A generated SDK wrapper may expose a named Body or Value property.
+        // Never select an arbitrary first property: it may be the encoded length.
+        foreach (var name in new[] { "Body", "Value" })
         {
-            try { return UnwrapAssociatedValue(property.GetValue(value), depth + 1); } catch { }
+            var property = type.GetProperty(name);
+            if (property is not { CanRead: true } || property.GetIndexParameters().Length != 0) continue;
+            try { if (UnwrapAssociatedValue(property.GetValue(value), depth + 1) is { } decoded) return decoded; }
+            catch { }
         }
-        return value;
+        return null;
+    }
+
+    private static bool IsAssociatedValueMetadata(string fieldName)
+    {
+        var name = fieldName.Replace("_", "").Replace(" ", "");
+        return name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("NoOf", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith("Length", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("TypeId", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("Encoding", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("EncodingMask", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("BinaryEncodingId", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("XmlEncodingId", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("JsonEncodingId", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // OPC UA Binary union encoding: UInt32 switch followed by the selected value.
+    // For a String (switch 13), the next Int32 is the UTF-8 byte count, NOT data.
+    // The entire body must match the selected type; malformed or unsupported
+    // bodies return null so the unresolved placeholder remains visible.
+    private static object? DecodeAssociatedValueBody(ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 4) return null;
+        var selector = BinaryPrimitives.ReadUInt32LittleEndian(body);
+        var payload = body[4..];
+        try
+        {
+            return selector switch
+            {
+                2 when payload.Length == 1 && payload[0] <= 1 => payload[0] != 0,
+                3 when payload.Length == 2 => BinaryPrimitives.ReadInt16LittleEndian(payload),
+                4 when payload.Length == 4 => BinaryPrimitives.ReadInt32LittleEndian(payload),
+                5 when payload.Length == 8 => BinaryPrimitives.ReadInt64LittleEndian(payload),
+                6 when payload.Length == 1 => unchecked((sbyte)payload[0]),
+                7 when payload.Length == 1 => payload[0],
+                8 when payload.Length == 2 => BinaryPrimitives.ReadUInt16LittleEndian(payload),
+                9 when payload.Length == 4 => BinaryPrimitives.ReadUInt32LittleEndian(payload),
+                10 when payload.Length == 8 => BinaryPrimitives.ReadUInt64LittleEndian(payload),
+                11 when payload.Length == 4 => BinaryPrimitives.ReadSingleLittleEndian(payload),
+                12 when payload.Length == 8 => BinaryPrimitives.ReadDoubleLittleEndian(payload),
+                13 when payload.Length >= 4 && BinaryPrimitives.ReadInt32LittleEndian(payload) == payload.Length - 4
+                    => new UTF8Encoding(false, true).GetString(payload[4..]),
+                _ => null
+            };
+        }
+        catch (DecoderFallbackException) { return null; }
     }
 
     internal static bool TryDecodeSimaticConditionNodeId(string nodeId, out int fbNumber, out string supervisionId)
