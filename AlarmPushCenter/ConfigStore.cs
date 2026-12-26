@@ -58,7 +58,7 @@ public static class MessageRenderer
     public static string Render(string template, SourceConfig source, Signal signal, AlarmRule? rule = null)
     {
         var alarmText = ResolveAlarmEntry(rule, signal);
-        var text = OpcUaProDiagSource.ResolveAssociatedValuePlaceholders(alarmText?.Text.Trim() ?? signal.Text, signal.Values, rule?.AlarmTextLists, alarmText?.TextListName, alarmText?.TextListIndex);
+        var text = ResolveAlarmText(rule, signal, alarmText);
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["source_name"] = source.Name,
@@ -81,10 +81,21 @@ public static class MessageRenderer
     }
 
     internal static string ResolveAlarmText(AlarmRule? rule, Signal signal)
+        => ResolveAlarmText(rule, signal, ResolveAlarmEntry(rule, signal));
+
+    private static string ResolveAlarmText(AlarmRule? rule, Signal signal, AlarmText? alarmText)
     {
-        var text = ResolveAlarmEntry(rule, signal)?.Text.Trim() ?? signal.Text;
-        var alarmText = ResolveAlarmEntry(rule, signal);
-        return OpcUaProDiagSource.ResolveAssociatedValuePlaceholders(text, signal.Values, rule?.AlarmTextLists, alarmText?.TextListName, alarmText?.TextListIndex);
+        var text = alarmText?.Text.Trim() ?? signal.Text;
+        var isProDiag = signal.Values.ContainsKey("condition_name") && signal.Values.ContainsKey("event_id");
+        static bool PrefixOnly(string value) => value.TrimEnd().EndsWith(':') || value.TrimEnd().EndsWith('：');
+        // A ProDiag export containing only the instance prefix has no alarm
+        // description. Do not overwrite a more complete message from the PLC.
+        if (isProDiag && PrefixOnly(text) && !PrefixOnly(signal.Text) && !string.IsNullOrWhiteSpace(signal.Text) &&
+            signal.Text.TrimStart().StartsWith(text.Trim(), StringComparison.Ordinal)) text = signal.Text;
+        var resolved = OpcUaProDiagSource.ResolveAssociatedValuePlaceholders(text, signal.Values, rule?.AlarmTextLists, alarmText?.TextListName, alarmText?.TextListIndex);
+        // If the source AND the imported text end at the instance prefix, make
+        // the missing description explicit; never guess a fault from its path.
+        return isProDiag && PrefixOnly(resolved) ? resolved.TrimEnd() + " 报警详情未解析" : resolved;
     }
 
     internal static string ResolveAlarmCode(AlarmRule? rule, Signal signal)

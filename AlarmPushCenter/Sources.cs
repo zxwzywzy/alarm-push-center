@@ -267,7 +267,13 @@ public sealed class OpcUaProDiagSource : SourceAdapter
 
     internal static string ResolveAssociatedValuePlaceholders(string text, IReadOnlyDictionary<string, object?> values,
         IReadOnlyList<AlarmTextListEntry>? textLists = null, string? fixedTextListName = null, string? fixedTextListIndex = null)
-        => AssociatedValuePlaceholder.Replace(text ?? "", match =>
+        => ResolveAssociatedValuePlaceholdersCore(text, values, textLists, fixedTextListName, fixedTextListIndex,
+            new HashSet<string>(StringComparer.Ordinal), 0);
+
+    private static string ResolveAssociatedValuePlaceholdersCore(string text, IReadOnlyDictionary<string, object?> values,
+        IReadOnlyList<AlarmTextListEntry>? textLists, string? fixedTextListName, string? fixedTextListIndex,
+        HashSet<string> activeReferences, int depth)
+        => depth >= 8 ? text ?? "" : AssociatedValuePlaceholder.Replace(text ?? "", match =>
         {
             var index = int.Parse(match.Groups["number"].Value, CultureInfo.InvariantCulture);
             var format = match.Groups["format"].Value;
@@ -275,11 +281,22 @@ public sealed class OpcUaProDiagSource : SourceAdapter
             {
                 var listName = format[2..].Trim();
                 object? lookupValue = null;
-                if (!string.IsNullOrWhiteSpace(fixedTextListName) && listName.Equals(fixedTextListName, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(fixedTextListIndex)) lookupValue = fixedTextListIndex;
+                // A nested list is a dynamic dispatch table (e.g. SD_6 selects a
+                // device-specific list, then SD_4 selects the fault). The ordinal
+                // of a ProDiag export row is not the dispatch key.
+                var nestedList = textLists?.Any(entry => entry.ListName.Equals(listName, StringComparison.OrdinalIgnoreCase) &&
+                    AssociatedValuePlaceholder.Matches(entry.Text ?? "").Any(token => token.Groups["format"].Value.StartsWith("t#", StringComparison.OrdinalIgnoreCase))) == true;
+                if (!nestedList && depth == 0 && !string.IsNullOrWhiteSpace(fixedTextListName) && listName.Equals(fixedTextListName, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(fixedTextListIndex)) lookupValue = fixedTextListIndex;
                 else if (values.TryGetValue($"associated_value_{index}", out var eventValue)) lookupValue = UnwrapAssociatedValue(eventValue);
                 if (lookupValue is null) return match.Value;
                 var resolved = ResolveTextListValue(textLists, listName, lookupValue);
-                return resolved ?? match.Value;
+                if (resolved is null) return match.Value;
+                // Only recurse through trusted imported list text, not through
+                // arbitrary runtime string values. Detect cyclic references.
+                var key = listName + "\u001f" + Convert.ToString(lookupValue, CultureInfo.InvariantCulture);
+                if (!activeReferences.Add(key)) return match.Value;
+                try { return ResolveAssociatedValuePlaceholdersCore(resolved, values, textLists, null, null, activeReferences, depth + 1); }
+                finally { activeReferences.Remove(key); }
             }
             if (!values.TryGetValue($"associated_value_{index}", out var value) || UnwrapAssociatedValue(value) is not { } decoded) return match.Value;
             return FormatAssociatedValue(decoded, format);

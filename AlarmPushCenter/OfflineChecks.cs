@@ -286,6 +286,34 @@ public static class OfflineChecks
         };
         Assert(MessageRenderer.ResolveAlarmText(dynamicTextListRule, textListSignal) == "区域：上一PLC急停按下", "没有固定映射时仍应支持按运行时关联值解析动态文本列表");
 
+        // ProDiag device library dispatch: SD_5 is the device name, SD_6
+        // selects a nested list, and SD_4 selects the specific fault.
+        var nestedRule = new AlarmRule
+        {
+            AlarmTexts = [new AlarmText { Code = "004F019F", Text = "输送线: @5%s@: @6%t#DeviceAlarm@", TextListName = "DeviceAlarm", TextListIndex = "1" }],
+            AlarmTextLists =
+            [
+                new AlarmTextListEntry { ListName = "DeviceAlarm", From = "1", To = "1", Text = "错误的静态序号" },
+                new AlarmTextListEntry { ListName = "DeviceAlarm", From = "411", To = "411", Text = "@4%t#StopperAlarm@" },
+                new AlarmTextListEntry { ListName = "StopperAlarm", From = "2", To = "2", Text = "硬件不正常" },
+                new AlarmTextListEntry { ListName = "StopperAlarm", From = "4", To = "4", Text = "到工作位超时" },
+            ]
+        };
+        var stopper = OpcUaProDiagSource.BuildSignal("004F019F", "输送线: 气缸:", true, 700, "PLC", "Stopper", DateTime.UtcNow, false, true, "stopper-test", new Dictionary<int, object?> { [4] = (ushort)4, [5] = "示例阻挡气缸", [6] = (short)411 });
+        Assert(MessageRenderer.ResolveAlarmText(nestedRule, stopper) == "输送线: 示例阻挡气缸: 到工作位超时", "两级 ProDiag 文本列表必须按真实运行时 SD_6 与 SD_4 解析，不能使用导出行序号");
+        Assert(MessageRenderer.Render("{text}", source, stopper, nestedRule) == MessageRenderer.ResolveAlarmText(nestedRule, stopper), "推送内容与运行记录应使用一致的两级文本列表解析结果");
+        var missingDispatch = new AlarmRule { AlarmTexts = nestedRule.AlarmTexts, AlarmTextLists = nestedRule.AlarmTextLists.Where(x => x.From != "411").ToList() };
+        // Retain another nested reference so absence of 411 remains a missing
+        // dispatch, rather than a plain single-level list with a fixed index.
+        missingDispatch.AlarmTextLists.Add(new AlarmTextListEntry { ListName = "DeviceAlarm", From = "412", To = "412", Text = "@4%t#StopperAlarm@" });
+        Assert(MessageRenderer.ResolveAlarmText(missingDispatch, stopper).EndsWith("@6%t#DeviceAlarm@", StringComparison.Ordinal), "缺少一级索引时必须保留未解析引用，不能猜测其他设备的故障");
+        var loop = new List<AlarmTextListEntry> { new() { ListName = "Loop", From = "4", To = "4", Text = "@4%t#Loop@" } };
+        Assert(OpcUaProDiagSource.ResolveAssociatedValuePlaceholders("@4%t#Loop@", stopper.Values, loop) == "@4%t#Loop@", "文本列表循环引用必须有限终止且保留占位符");
+        var prefixRule = new AlarmRule { AlarmTexts = [new AlarmText { Code = "004F019F", Text = "输送线: 气缸:" }] };
+        Assert(MessageRenderer.ResolveAlarmText(prefixRule, stopper) == "输送线: 气缸: 报警详情未解析", "仅有实例路径的 ProDiag 事件应明确标记缺少报警详情");
+        var completeStopper = OpcUaProDiagSource.BuildSignal("004F019F", "输送线: 气缸: 硬件不正常", true, 700, "PLC", "Stopper", DateTime.UtcNow, false, true, "complete-stopper");
+        Assert(MessageRenderer.ResolveAlarmText(prefixRule, completeStopper) == completeStopper.Text, "空的导入模板不能覆盖 PLC 已提供的完整报警内容");
+
         // SimaticAssociatedAlarmValue string body = switch (4 bytes) + UTF-8
         // length (4 bytes) + UTF-8 text. The wrapper's Length is not the text.
         static byte[] UnionBody(uint selector, byte[] payload)

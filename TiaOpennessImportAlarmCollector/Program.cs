@@ -448,6 +448,9 @@ public static class Program
             .OrderBy(x => x.PlcName).ThenBy(x => x.FbNumber).ThenBy(x => x.AlarmId).ToList();
         foreach (var group in selected.Select(row => new { Row = row, List = ExtractTextListName(row.DetailText) })
                      .Where(item => item.List.Length > 0)
+                     // SD_6 selects a nested device text list; the export row's
+                     // ordinal is not a valid fixed dispatch index.
+                     .Where(item => !(item.Row.DetailText.Contains("@5%s@") && item.Row.DetailText.IndexOf("@6%t#", StringComparison.OrdinalIgnoreCase) >= 0))
                      .GroupBy(item => item.Row.PlcName + "\u001f" + item.Row.FbNumber + "\u001f" + item.Row.InstanceName + "\u001f" + item.List,
                          StringComparer.Ordinal))
         {
@@ -477,7 +480,9 @@ public static class Program
         var score = text.Count(c => c >= '\u3400' && c <= '\u9fff') * 10;
         if (text.Contains("�")) score -= 10000;
         if (text.IndexOf("%t#", StringComparison.OrdinalIgnoreCase) >= 0) score += 60;
-        if (text.Contains("@5%s@") && text.Contains("@6%t#")) score -= 80;
+        // Do not prefer a bare instance prefix over the genuine dynamic
+        // template in another language's export of the same alarm.
+        if (text.TrimEnd().EndsWith(":", StringComparison.Ordinal) || text.TrimEnd().EndsWith("：", StringComparison.Ordinal)) score -= 500;
         if (text.IndexOf("Category ", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Subcategory ", StringComparison.OrdinalIgnoreCase) >= 0) score -= 20;
         if (text.Contains(":")) score += 5;
         return score;

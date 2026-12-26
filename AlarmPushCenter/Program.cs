@@ -19,6 +19,11 @@ static class Program
             OfflineChecks.RunAsync().GetAwaiter().GetResult();
             return;
         }
+        if (args.Length == 3 && args[0] == "--apply-local-alarm-supplement")
+        {
+            Console.WriteLine($"Applied {LocalAlarmSupplement.Apply(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]))} local alarm changes.");
+            return;
+        }
         var configArgument = Array.FindIndex(args, x => x == "--config");
         if (configArgument >= 0 && configArgument + 1 >= args.Length)
             throw new ArgumentException("--config 后需要配置文件路径。");
@@ -44,7 +49,11 @@ static class Program
             return;
         }
         ApplicationConfiguration.Initialize();
-        try { Application.Run(new MainForm(configPath)); }
+        try
+        {
+            LocalAlarmSupplement.Apply(configPath, Path.Combine(AppContext.BaseDirectory, "local-alarm-supplement.json"));
+            Application.Run(new MainForm(configPath));
+        }
         catch (Exception ex)
         {
             MessageBox.Show($"启动失败：{ex.Message}\n配置路径：{configPath}\n原配置未被覆盖。", "工业报警推送中心", MessageBoxButtons.OK, MessageBoxIcon.Error);
